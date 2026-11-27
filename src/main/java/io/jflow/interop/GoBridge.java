@@ -1,0 +1,317 @@
+package io.jflow.interop;
+
+import io.jflow.runtime.Interpreter;
+import io.jflow.runtime.JFlowCallable;
+import io.jflow.runtime.RuntimeError;
+import io.jflow.util.Json;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
+
+/**
+ * Imports a Go package: {@code use go "strings"} then {@code strings.ToUpper("hi")}.
+ *
+ * <p>For each {@code package.Member} the bridge generates a tiny Go program that
+ * calls the member through {@code reflect}, builds it once with the local Go
+ * toolchain (cached under {@code $TMPDIR/jflow-go}), and exchanges arguments and
+ * results as JSON over stdin/stdout. Calls are therefore deterministic and
+ * fully typed by Go itself. Packages outside the standard library are fetched
+ * with {@code go mod tidy}. Set {@code JFLOW_GO} to point at a specific
+ * {@code go} binary.
+ */
+public final class GoBridge implements ForeignBridge {
+
+    private static final Pattern PACKAGE_PATH = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._~/-]*");
+    private static final Pattern EXPORTED = Pattern.compile("[A-Z][A-Za-z0-9_]*");
+    private static final long TIMEOUT_SECONDS = 300;
+    private static final String SHIM_VERSION = "1";
+
+    private final Map<String, Path> binaries = new ConcurrentHashMap<>();
+
+    @Override
+    public String language() {
+        return "go";
+    }
+
+    @Override
+    public String defaultAlias(String path) {
+        String p = path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
+        String last = p.substring(p.lastIndexOf('/') + 1);
+        // Go convention: "gopkg.in/yaml.v3" is package yaml, "example.com/foo/v2" is foo.
+        if (last.matches("v\\d+") && p.lastIndexOf('/') > 0) {
+            String before = p.substring(0, p.lastIndexOf('/'));
+            last = before.substring(before.lastIndexOf('/') + 1);
+        }
+        int dot = last.indexOf('.');
+        if (dot > 0) {
+            last = last.substring(0, dot);
+        }
+        return last.replace('-', '_');
+    }
+
+    @Override
+    public ForeignRef load(String path) {
+        if (!PACKAGE_PATH.matcher(path).matches() || path.contains("..")) {
+            throw new RuntimeError("'" + path + "' is not a valid Go package path");
+        }
+        return new PackageRef(path);
+    }
+
+    /** A handle to a Go package. */
+    final class PackageRef implements ForeignRef {
+        private final String path;
+
+        PackageRef(String path) {
+            this.path = path;
+        }
+
+        @Override
+        public String displayName() {
+            return "Go package " + path;
+        }
+
+        @Override
+        public Object member(String name) {
+            Map<?, ?> reply = run(path, name, "get", List.of());
+            if ("func".equals(reply.get("kind"))) {
+                return new FunctionRef(this, name);
+            }
+            return single(reply);
+        }
+
+        @Override
+        public Object invoke(String name, List<Object> args) {
+            return single(run(path, name, "call", args));
+        }
+
+        @Override
+        public String toString() {
+            return path;
+        }
+    }
+
+    /** A Go function used as a value. */
+    record FunctionRef(PackageRef pkg, String function) implements JFlowCallable {
+        @Override
+        public String name() {
+            return pkg.path + "." + function;
+        }
+
+        @Override
+        public int arity() {
+            return -1;
+        }
+
+        @Override
+        public Object call(Interpreter interpreter, List<Object> args) {
+            return pkg.invoke(function, args);
+        }
+    }
+
+    private static Object single(Map<?, ?> reply) {
+        Object results = reply.get("results");
+        if (!(results instanceof List<?> list) || list.isEmpty()) {
+            return null;
+        }
+        if (list.size() == 1) {
+            return list.get(0);
+        }
+        return new ArrayList<Object>(list);
+    }
+
+    private Map<?, ?> run(String pkg, String member, String mode, List<Object> args) {
+        if (!EXPORTED.matcher(member).matches()) {
+            throw new RuntimeError("Go member '" + member + "' is not exported (it must start with a capital letter)");
+        }
+        Path binary = binaries.computeIfAbsent(pkg + "." + member, k -> build(pkg, member));
+        try {
+            Process p = new ProcessBuilder(binary.toString(), mode)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            try (OutputStream in = p.getOutputStream()) {
+                in.write(Json.write(args).getBytes(StandardCharsets.UTF_8));
+            }
+            String out;
+            try (InputStream stdout = p.getInputStream()) {
+                out = new String(stdout.readAllBytes(), StandardCharsets.UTF_8).strip();
+            }
+            if (!p.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                p.destroyForcibly();
+                throw new RuntimeError("Go call " + pkg + "." + member + " timed out");
+            }
+            Object parsed = Json.parse(out);
+            if (!(parsed instanceof Map<?, ?> reply)) {
+                throw new RuntimeError("Go call " + pkg + "." + member + " returned an invalid reply");
+            }
+            if (!Boolean.TRUE.equals(reply.get("ok"))) {
+                throw new RuntimeError("Go " + pkg + "." + member + " failed: " + reply.get("error"));
+            }
+            return reply;
+        } catch (IOException e) {
+            throw new RuntimeError("Could not run Go call " + pkg + "." + member + ": " + e.getMessage(), e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RuntimeError("Go call " + pkg + "." + member + " was interrupted", e);
+        } catch (IllegalArgumentException e) {
+            throw new RuntimeError("Go call " + pkg + "." + member + " returned malformed JSON", e);
+        }
+    }
+
+    private static String goCommand() {
+        String env = System.getenv("JFLOW_GO");
+        return env != null && !env.isBlank() ? env : "go";
+    }
+
+    private Path build(String pkg, String member) {
+        try {
+            Path dir = Path.of(System.getProperty("java.io.tmpdir"), "jflow-go", hash(SHIM_VERSION + ":" + pkg + "." + member));
+            Path binary = dir.resolve(isWindows() ? "call.exe" : "call");
+            if (Files.isExecutable(binary)) {
+                return binary;
+            }
+            Files.createDirectories(dir);
+            Files.writeString(dir.resolve("go.mod"), "module jflowcall\n\ngo 1.18\n");
+            Files.writeString(dir.resolve("main.go"), program(pkg, member));
+            String first = pkg.contains("/") ? pkg.substring(0, pkg.indexOf('/')) : pkg;
+            if (first.contains(".")) {
+                exec(dir, goCommand(), "mod", "tidy");
+            }
+            exec(dir, goCommand(), "build", "-o", binary.toString(), ".");
+            return binary;
+        } catch (IOException e) {
+            throw new RuntimeError("The Go toolchain is required for 'use go' (" + e.getMessage()
+                    + "). Install Go or set JFLOW_GO.", e);
+        }
+    }
+
+    private static void exec(Path dir, String... cmd) throws IOException {
+        Process p = new ProcessBuilder(cmd).directory(dir.toFile()).redirectErrorStream(true).start();
+        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        try {
+            if (!p.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                p.destroyForcibly();
+                throw new RuntimeError("'" + String.join(" ", cmd) + "' timed out");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RuntimeError("Interrupted while building Go bridge", e);
+        }
+        if (p.exitValue() != 0) {
+            throw new RuntimeError("Could not compile the Go bridge (" + String.join(" ", cmd) + "):\n" + out.strip());
+        }
+    }
+
+    private static boolean isWindows() {
+        return System.getProperty("os.name", "").toLowerCase().contains("win");
+    }
+
+    private static String hash(String s) {
+        try {
+            byte[] d = MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(d, 0, 12);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    static String program(String pkg, String member) {
+        return """
+                package main
+
+                import (
+                	"encoding/json"
+                	"fmt"
+                	"os"
+                	"reflect"
+
+                	target "%s"
+                )
+
+                type response struct {
+                	Ok      bool          `json:"ok"`
+                	Kind    string        `json:"kind,omitempty"`
+                	Results []interface{} `json:"results"`
+                	Error   string        `json:"error,omitempty"`
+                }
+
+                func reply(r response) {
+                	out, err := json.Marshal(r)
+                	if err != nil {
+                		out, _ = json.Marshal(response{Error: "cannot encode result: " + err.Error()})
+                	}
+                	fmt.Println(string(out))
+                }
+
+                func main() {
+                	defer func() {
+                		if p := recover(); p != nil {
+                			reply(response{Error: fmt.Sprint(p)})
+                		}
+                	}()
+                	value := reflect.ValueOf(target.%s)
+                	mode := "call"
+                	if len(os.Args) > 1 {
+                		mode = os.Args[1]
+                	}
+                	if value.Kind() != reflect.Func {
+                		reply(response{Ok: true, Kind: "value", Results: []interface{}{value.Interface()}})
+                		return
+                	}
+                	if mode == "get" {
+                		reply(response{Ok: true, Kind: "func"})
+                		return
+                	}
+                	var raw []json.RawMessage
+                	if err := json.NewDecoder(os.Stdin).Decode(&raw); err != nil {
+                		reply(response{Error: "invalid arguments: " + err.Error()})
+                		return
+                	}
+                	t := value.Type()
+                	if (!t.IsVariadic() && len(raw) != t.NumIn()) || (t.IsVariadic() && len(raw) < t.NumIn()-1) {
+                		reply(response{Error: fmt.Sprintf("expects %%d argument(s) but got %%d", t.NumIn(), len(raw))})
+                		return
+                	}
+                	in := make([]reflect.Value, len(raw))
+                	for i, r := range raw {
+                		var pt reflect.Type
+                		if t.IsVariadic() && i >= t.NumIn()-1 {
+                			pt = t.In(t.NumIn() - 1).Elem()
+                		} else {
+                			pt = t.In(i)
+                		}
+                		p := reflect.New(pt)
+                		if err := json.Unmarshal(r, p.Interface()); err != nil {
+                			reply(response{Error: fmt.Sprintf("argument %%d: %%v", i+1, err)})
+                			return
+                		}
+                		in[i] = p.Elem()
+                	}
+                	errorType := reflect.TypeOf((*error)(nil)).Elem()
+                	results := []interface{}{}
+                	for _, o := range value.Call(in) {
+                		if o.Type() == errorType {
+                			if !o.IsNil() {
+                				reply(response{Error: o.Interface().(error).Error()})
+                				return
+                			}
+                			continue
+                		}
+                		results = append(results, o.Interface())
+                	}
+                	reply(response{Ok: true, Results: results})
+                }
+                """.formatted(pkg, member);
+    }
+}

@@ -1,0 +1,10 @@
+package io.jflow.lexer;
+
+public enum TokenType {
+    WORD, NUMBER, STRING,
+    LPAREN, RPAREN, LBRACKET, RBRACKET, LBRACE, RBRACE,
+    COMMA, COLON, DOT,
+    PLUS, MINUS, STAR, SLASH, PERCENT,
+    ASSIGN, EQ, NEQ, LT, GT, LE, GE, BANG, ANDAND, OROR,
+    NEWLINE, EOF
+}

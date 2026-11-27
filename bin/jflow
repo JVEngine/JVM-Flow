@@ -1,0 +1,9 @@
+#!/usr/bin/env sh
+# JFlow launcher: builds the compiler on first use, then runs it.
+set -e
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+JAR="$HERE/target/jflow.jar"
+if [ ! -f "$JAR" ]; then
+  (cd "$HERE" && mvn -q -DskipTests package) >&2
+fi
+exec java -jar "$JAR" "$@"

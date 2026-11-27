@@ -68,8 +68,7 @@ public final class JFlow {
      */
     public IntentEngine.Result compile(String source, String fileName, LockFile lock, boolean generative,
                                        boolean refresh) {
-        Program program = Parser.parse(source, fileName);
-        IntentEngine.Result result = engine.resolve(program, lock, generative, refresh);
+        IntentEngine.Result result = complete(source, fileName, lock, generative, refresh);
         List<Diagnostic> problems = new ArrayList<>(Verifier.verify(result.program(), bridges));
         for (IntentEngine.Report r : result.unresolved()) {
             String why = r.problems().isEmpty() ? ""
@@ -84,6 +83,12 @@ public final class JFlow {
             throw new JFlowException(problems);
         }
         return result;
+    }
+
+    /** Parses and completes intents without the final verification (used by {@code jflow explain}). */
+    public IntentEngine.Result complete(String source, String fileName, LockFile lock, boolean generative,
+                                        boolean refresh) {
+        return engine.resolve(Parser.parse(source, fileName), lock, generative, refresh);
     }
 
     public void run(Program program, PrintStream out, InputStream in) {

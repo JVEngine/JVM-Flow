@@ -69,7 +69,9 @@ public final class Main {
             Path lockPath = LockFile.pathFor(file);
             LockFile lock = LockFile.load(lockPath);
             boolean generative = command.equals("resolve");
-            IntentEngine.Result result = jflow.compile(source, name, lock, generative, refresh);
+            IntentEngine.Result result = command.equals("explain")
+                    ? jflow.complete(source, name, lock, false, false)
+                    : jflow.compile(source, name, lock, generative, refresh);
             switch (command) {
                 case "run" -> jflow.run(result.program(), out, System.in);
                 case "check" -> out.println(name + ": ok (" + result.reports().size() + " intent(s))");

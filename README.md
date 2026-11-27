@@ -58,6 +58,8 @@ export JFLOW_AI_MODEL=gpt-4o-mini  # default
 ## Documentation
 
 * [docs/LANGUAGE.md](docs/LANGUAGE.md) is the language guide and reference.
+* [docs/AI_SPEC.md](docs/AI_SPEC.md) is a self-contained spec for AI models that turn a prompt into `.jflow`.
+* [docs/GFLOW.md](docs/GFLOW.md) is the design for GFlow, the Go-based edition of JFlow (planned, not implemented).
 * [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) covers the compiler pipeline, the intent engine, interop, extension points and the roadmap.
 * [examples/](examples) contains runnable programs.
 

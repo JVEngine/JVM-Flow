@@ -8,17 +8,26 @@ import io.jflow.util.Json;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.nio.file.attribute.UserPrincipal;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
 
 /**
@@ -140,17 +149,11 @@ public final class GoBridge implements ForeignBridge {
         try {
             Process p = new ProcessBuilder(binary.toString(), mode)
                     .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            CompletableFuture<String> stdout = drain(p);
             try (OutputStream in = p.getOutputStream()) {
                 in.write(Json.write(args).getBytes(StandardCharsets.UTF_8));
             }
-            String out;
-            try (InputStream stdout = p.getInputStream()) {
-                out = new String(stdout.readAllBytes(), StandardCharsets.UTF_8).strip();
-            }
-            if (!p.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                p.destroyForcibly();
-                throw new RuntimeError("Go call " + pkg + "." + member + " timed out");
-            }
+            String out = await(p, stdout, "Go call " + pkg + "." + member).strip();
             Object parsed = Json.parse(out);
             if (!(parsed instanceof Map<?, ?> reply)) {
                 throw new RuntimeError("Go call " + pkg + "." + member + " returned an invalid reply");
@@ -161,9 +164,6 @@ public final class GoBridge implements ForeignBridge {
             return reply;
         } catch (IOException e) {
             throw new RuntimeError("Could not run Go call " + pkg + "." + member + ": " + e.getMessage(), e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new RuntimeError("Go call " + pkg + "." + member + " was interrupted", e);
         } catch (IllegalArgumentException e) {
             throw new RuntimeError("Go call " + pkg + "." + member + " returned malformed JSON", e);
         }
@@ -175,39 +175,105 @@ public final class GoBridge implements ForeignBridge {
     }
 
     private Path build(String pkg, String member) {
+        Path tmp = null;
         try {
-            Path dir = Path.of(System.getProperty("java.io.tmpdir"), "jflow-go", hash(SHIM_VERSION + ":" + pkg + "." + member));
+            Path root = cacheRoot();
+            Path dir = root.resolve(hash(SHIM_VERSION + ":" + pkg + "." + member));
             Path binary = dir.resolve(isWindows() ? "call.exe" : "call");
             if (Files.isExecutable(binary)) {
                 return binary;
             }
-            Files.createDirectories(dir);
-            Files.writeString(dir.resolve("go.mod"), "module jflowcall\n\ngo 1.18\n");
-            Files.writeString(dir.resolve("main.go"), program(pkg, member));
+            // Build in a private scratch directory, then move the finished binary into place atomically.
+            tmp = Files.createTempDirectory(root, "build-");
+            Files.writeString(tmp.resolve("go.mod"), "module jflowcall\n\ngo 1.18\n");
+            Files.writeString(tmp.resolve("main.go"), program(pkg, member));
             String first = pkg.contains("/") ? pkg.substring(0, pkg.indexOf('/')) : pkg;
             if (first.contains(".")) {
-                exec(dir, goCommand(), "mod", "tidy");
+                exec(tmp, goCommand(), "mod", "tidy");
             }
-            exec(dir, goCommand(), "build", "-o", binary.toString(), ".");
+            Path built = tmp.resolve(binary.getFileName());
+            exec(tmp, goCommand(), "build", "-o", built.toString(), ".");
+            Files.createDirectories(dir);
+            try {
+                Files.move(built, binary, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(built, binary, StandardCopyOption.REPLACE_EXISTING);
+            }
             return binary;
         } catch (IOException e) {
             throw new RuntimeError("The Go toolchain is required for 'use go' (" + e.getMessage()
                     + "). Install Go or set JFLOW_GO.", e);
+        } finally {
+            deleteQuietly(tmp);
+        }
+    }
+
+    /**
+     * Per-user cache for compiled shims: {@code $JFLOW_CACHE}, else
+     * {@code $XDG_CACHE_HOME/jflow/go}, else {@code ~/.cache/jflow/go}. It is
+     * created private (0700) and must be owned by the current user, so no other
+     * account can plant a binary that JFlow would then execute.
+     */
+    static Path cacheRoot() throws IOException {
+        String custom = System.getenv("JFLOW_CACHE");
+        String xdg = System.getenv("XDG_CACHE_HOME");
+        Path home = Path.of(System.getProperty("user.home"));
+        Path root = custom != null && !custom.isBlank() ? Path.of(custom).resolve("go")
+                : xdg != null && !xdg.isBlank() ? Path.of(xdg, "jflow", "go")
+                : home.resolve(".cache").resolve("jflow").resolve("go");
+        Files.createDirectories(root);
+        if (FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {
+            Files.setPosixFilePermissions(root, PosixFilePermissions.fromString("rwx------"));
+            UserPrincipal me = Files.getOwner(home);
+            if (!Files.getOwner(root).equals(me)) {
+                throw new IOException("the cache directory " + root + " is not owned by the current user");
+            }
+        }
+        return root;
+    }
+
+    private static void deleteQuietly(Path dir) {
+        if (dir == null) {
+            return;
+        }
+        try (var walk = Files.walk(dir)) {
+            walk.sorted(java.util.Comparator.reverseOrder()).forEach(f -> f.toFile().delete());
+        } catch (IOException | UncheckedIOException ignored) {
+            // best effort cleanup of the scratch directory
+        }
+    }
+
+    private static CompletableFuture<String> drain(Process p) {
+        return CompletableFuture.supplyAsync(() -> {
+            try (InputStream in = p.getInputStream()) {
+                return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
+    }
+
+    /** Waits for the process with a timeout (output is drained concurrently, so this cannot block). */
+    private static String await(Process p, CompletableFuture<String> output, String what) throws IOException {
+        try {
+            if (!p.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                p.destroyForcibly();
+                throw new RuntimeError(what + " timed out after " + TIMEOUT_SECONDS + " seconds");
+            }
+            return output.get(10, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            p.destroyForcibly();
+            throw new RuntimeError(what + " was interrupted", e);
+        } catch (ExecutionException | TimeoutException e) {
+            throw new IOException("could not read the output of " + what, e);
         }
     }
 
     private static void exec(Path dir, String... cmd) throws IOException {
         Process p = new ProcessBuilder(cmd).directory(dir.toFile()).redirectErrorStream(true).start();
-        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        try {
-            if (!p.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                p.destroyForcibly();
-                throw new RuntimeError("'" + String.join(" ", cmd) + "' timed out");
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new RuntimeError("Interrupted while building Go bridge", e);
-        }
+        p.getOutputStream().close();
+        String out = await(p, drain(p), "'" + String.join(" ", cmd) + "'");
         if (p.exitValue() != 0) {
             throw new RuntimeError("Could not compile the Go bridge (" + String.join(" ", cmd) + "):\n" + out.strip());
         }

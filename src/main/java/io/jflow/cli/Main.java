@@ -69,9 +69,9 @@ public final class Main {
             Path lockPath = LockFile.pathFor(file);
             LockFile lock = LockFile.load(lockPath);
             boolean generative = command.equals("resolve");
-            IntentEngine.Result result = command.equals("explain")
-                    ? jflow.complete(source, name, lock, false, false)
-                    : jflow.compile(source, name, lock, generative, refresh);
+            IntentEngine.Result result = command.equals("explain") || generative
+                    ? jflow.complete(source, name, lock, generative, refresh)
+                    : jflow.compile(source, name, lock, false, refresh);
             switch (command) {
                 case "run" -> jflow.run(result.program(), out, System.in);
                 case "check" -> out.println(name + ": ok (" + result.reports().size() + " intent(s))");
@@ -83,6 +83,8 @@ public final class Main {
                         out.println(describe(r));
                     }
                     out.println(result.lockChanged() ? "wrote " + lockPath : "lock file is up to date");
+                    // Save what could be resolved first; then report anything still wrong.
+                    jflow.verify(result, name);
                 }
                 case "explain" -> explain(result, out);
                 default -> throw new IllegalStateException(command);

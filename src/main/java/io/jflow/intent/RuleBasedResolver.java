@@ -128,7 +128,10 @@ public final class RuleBasedResolver implements IntentResolver {
             if (p.matches("\"[^\"]*\"")) {
                 return p;
             }
-            for (String name : request.knownNames()) {
+            if (request.knownNames().contains(p)) {
+                return p;
+            }
+            for (String name : new java.util.TreeSet<>(request.knownNames())) {
                 if (name.equalsIgnoreCase(p)) {
                     return name;
                 }

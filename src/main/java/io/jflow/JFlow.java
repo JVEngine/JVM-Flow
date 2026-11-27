@@ -69,6 +69,16 @@ public final class JFlow {
     public IntentEngine.Result compile(String source, String fileName, LockFile lock, boolean generative,
                                        boolean refresh) {
         IntentEngine.Result result = complete(source, fileName, lock, generative, refresh);
+        verify(result, fileName);
+        return result;
+    }
+
+    /**
+     * Verifies a completed program, reporting intents that are still unresolved.
+     *
+     * @throws JFlowException with all diagnostics when the program is not valid
+     */
+    public void verify(IntentEngine.Result result, String fileName) {
         List<Diagnostic> problems = new ArrayList<>(Verifier.verify(result.program(), bridges));
         for (IntentEngine.Report r : result.unresolved()) {
             String why = r.problems().isEmpty() ? ""
@@ -82,7 +92,6 @@ public final class JFlow {
             problems.sort((a, b) -> Integer.compare(a.line(), b.line()));
             throw new JFlowException(problems);
         }
-        return result;
     }
 
     /** Parses and completes intents without the final verification (used by {@code jflow explain}). */

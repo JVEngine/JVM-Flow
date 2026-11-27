@@ -36,6 +36,17 @@ class MainTest {
     }
 
     @Test
+    void resolveSavesLockEvenWhenSomeIntentsAreUnresolved(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("partial.jflow");
+        Files.writeString(file, "intent twice with n: \"compute the double of n\" end\n"
+                + "intent ponder with n: \"contemplate the meaning of n\" end\n"
+                + "say twice(21)\n");
+        assertEquals(1, jflow("resolve", file.toString()));
+        assertTrue(Files.readString(dir.resolve("partial.jflow.lock")).contains("n times 2"));
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("I005"));
+    }
+
+    @Test
     void errorsAndUsage(@TempDir Path dir) throws Exception {
         Path file = dir.resolve("bad.jflow");
         Files.writeString(file, "say nope\n");

@@ -1,0 +1,23 @@
+# Any public Java class can be used. Overloads are chosen deterministically
+# (the closest match wins; ties are broken by signature), so the same program
+# always calls the same method.
+use java "java.lang.Math"
+use java "java.util.ArrayList"
+use java class "java.time.LocalDate" as Date
+use java "java.util.UUID"
+
+say "max:", Math.max(3, 11), "pi:", round(Math.PI times 100) divided by 100
+
+let names be new ArrayList()
+names.add("Grace")
+names.add("Ada")
+say "Java list:", names, "size", names.size()
+for each n in names
+  say "-", n
+end
+
+let day be Date.of(2024, 2, 28)
+say "Leap day:", day.plusDays(1), "is a", day.plusDays(1).getDayOfWeek()
+
+let id be UUID.nameUUIDFromBytes(text("jflow").getBytes())
+say "Deterministic id:", id

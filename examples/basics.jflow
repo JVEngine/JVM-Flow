@@ -1,0 +1,71 @@
+# Traditional programming, written in plain English.
+
+# --- variables and arithmetic ---------------------------------------------
+let price be 20
+let quantity be 3
+let total be price times quantity
+increase total by 5
+say "Total: {total}"
+say "Half:", total divided by 2, "remainder:", total modulo 7
+
+# --- text --------------------------------------------------------------------
+let name be "Ada Lovelace"
+say uppercase(name), "has", length(name), "characters"
+say "First name:", first(split(name, " "))
+
+# --- decisions ---------------------------------------------------------------
+if total is greater than 50
+  say "That's a big order"
+otherwise if total is at least 20
+  say "A medium order"
+otherwise
+  say "A small order"
+end
+
+# --- lists -------------------------------------------------------------------
+let numbers be [7, 2, 9, 4]
+add 5 to numbers
+remove 2 from numbers
+say "numbers:", numbers, "sorted:", sorted(numbers)
+say "the second number is", item 2 of numbers
+say "sum", sum(numbers), "average", average(numbers), "largest", max of numbers
+
+# --- records (maps) ----------------------------------------------------------
+let person be {"name": "Grace", "language": "COBOL"}
+set item "year" of person to 1959
+say person.name, "created", person.language, "in", person.year
+
+# --- loops -------------------------------------------------------------------
+for each n in numbers
+  if n is odd then skip
+  say n, "is even"
+end
+
+count i from 10 to 0 by -5
+  say "countdown", i
+end
+
+let attempts be 0
+repeat until attempts equals 3
+  increase attempts by 1
+end
+say "attempts:", attempts
+
+# --- functions ---------------------------------------------------------------
+define greet with who
+  return "Hello, " joined with who joined with "!"
+end
+say greet("Linus")
+
+define fib(n)
+  if n is less than 2 then return n
+  return fib(n minus 1) plus fib(n minus 2)
+end
+say "fib(15) =", call fib with 15
+
+# --- errors ------------------------------------------------------------------
+attempt
+  say item 10 of numbers
+on failure as problem
+  say "Recovered from:", problem
+end

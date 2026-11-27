@@ -1,0 +1,14 @@
+# require checks a condition anywhere; ensure states what an intent promises.
+define withdraw with balance and amount
+  require amount is greater than 0 otherwise "amount must be positive"
+  require amount is at most balance otherwise "insufficient funds: balance is {balance}"
+  return balance minus amount
+end
+
+say withdraw(100, 30)
+attempt
+  say withdraw(100, 300)
+on failure as reason
+  say "Refused:", reason
+end
+withdraw(10, 20)

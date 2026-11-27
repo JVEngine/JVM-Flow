@@ -1,0 +1,43 @@
+# Intents describe WHAT you want. The compiler finds HOW:
+#   1. a hand-written body (you are always in control)
+#   2. the lock file (code accepted earlier, reviewed and committed)
+#   3. deterministic rules built into the compiler
+#   4. AI, only when you run `jflow resolve` - the result is verified and locked
+# Contracts (require/ensure) are checked every time the intent runs.
+
+intent factorial with n: "compute the factorial of n"
+  require n is at least 0 otherwise "factorial needs a non-negative number"
+  ensure result is at least 1
+end
+
+intent average_of with scores: "calculate the average of scores"
+  require scores is not empty
+end
+
+intent is_prime with n: "check if n is prime" end
+
+intent fizzbuzz with limit: "print fizz buzz from 1 to limit"
+  # A hand-written body always wins; the goal documents what it does.
+  count i from 1 to limit
+    if i modulo 15 is 0 then say "FizzBuzz"
+    otherwise if i modulo 3 is 0 then say "Fizz"
+    otherwise if i modulo 5 is 0 then say "Buzz"
+    otherwise say i
+  end
+end
+
+intent "greet the world" end
+
+say "5! =", factorial(5)
+say "average:", average_of([90, 72, 85])
+say "primes below 20:"
+count n from 1 to 20
+  if is_prime(n) then say n
+end
+fizzbuzz(15)
+
+attempt
+  say factorial(-1)
+on failure as e
+  say "contract stopped us:", e
+end

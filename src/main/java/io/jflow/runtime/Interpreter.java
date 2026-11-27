@@ -168,10 +168,16 @@ public final class Interpreter {
         } catch (RuntimeError e) {
             throw e.atLine(c.line());
         }
-        String detail = c.message() != null ? Values.text(eval(c.message(), env)) : c.text();
-        String where = intent != null ? "Intent " + intent.displayName() + " " : "";
-        String kind = c.ensure() ? "promised (ensure)" : "requires";
-        throw new RuntimeError(where + kind + ": " + detail + " — but this was not the case").atLine(c.line());
+        String message;
+        if (c.message() != null) {
+            message = Values.text(eval(c.message(), env));
+        } else if (c.ensure()) {
+            message = "Intent " + intent.displayName() + " promised that '" + c.text() + "', but it was not true";
+        } else {
+            message = (intent != null ? "Intent " + intent.displayName() + " requires" : "Required")
+                    + " that '" + c.text() + "', but it was not true";
+        }
+        throw new RuntimeError(message).atLine(c.line());
     }
 
     // --------------------------------------------------------------- statements

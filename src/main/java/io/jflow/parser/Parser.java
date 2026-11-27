@@ -418,6 +418,11 @@ public final class Parser {
             // Inline form: if x is 1 then say "one" otherwise say "other"
             Stmt then = statement();
             List<Stmt> otherwise = List.of();
+            if (inlineOtherwiseOnNextLine()) {
+                while (check(TokenType.NEWLINE)) {
+                    advance();
+                }
+            }
             if (matchWord("otherwise", "else")) {
                 match(TokenType.COMMA);
                 otherwise = List.of(statement());
@@ -439,6 +444,44 @@ public final class Parser {
         }
         expectEnd("if");
         return new Stmt.If(cond, then, otherwise, line);
+    }
+
+    /**
+     * After an inline {@code if ... then <sentence>}, a following line
+     * {@code otherwise <sentence>} (or {@code otherwise if ... then <sentence>})
+     * continues the same decision. A bare {@code otherwise} line belongs to an
+     * enclosing block {@code if}.
+     */
+    private boolean inlineOtherwiseOnNextLine() {
+        int i = pos;
+        if (tokens.get(i).type() != TokenType.NEWLINE) {
+            return false;
+        }
+        while (tokens.get(i).type() == TokenType.NEWLINE) {
+            i++;
+        }
+        Token t = tokens.get(i);
+        if (t.type() != TokenType.WORD || !(t.is("otherwise") || t.is("else"))) {
+            return false;
+        }
+        i++;
+        if (tokens.get(i).type() == TokenType.COMMA) {
+            i++;
+        }
+        Token first = tokens.get(i);
+        if (first.type() == TokenType.NEWLINE || first.type() == TokenType.EOF || first.type() == TokenType.COLON) {
+            return false;
+        }
+        if (!first.is("if")) {
+            return true;
+        }
+        for (int k = i + 1; tokens.get(k).type() != TokenType.NEWLINE && tokens.get(k).type() != TokenType.EOF; k++) {
+            if (tokens.get(k).is("then")) {
+                TokenType next = tokens.get(k + 1).type();
+                return next != TokenType.NEWLINE && next != TokenType.EOF && next != TokenType.COLON;
+            }
+        }
+        return false;
     }
 
     private Stmt repeat() {

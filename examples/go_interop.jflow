@@ -1,0 +1,10 @@
+# Go packages are called through a small generated Go program (built once and
+# cached). Requires the `go` tool on PATH (or JFLOW_GO).
+use go "strings"
+use go package "math" as m
+use go "strconv"
+
+say strings.ToUpper("intent based"), strings.Repeat("=", 10)
+say "fields:", strings.Fields("  go   meets  jflow ")
+say "sqrt(2) =", m.Sqrt(2)
+say "parsed:", strconv.Atoi("42")

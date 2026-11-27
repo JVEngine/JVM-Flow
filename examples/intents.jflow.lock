@@ -1,0 +1,33 @@
+{
+  "jflow_lock_version": 1,
+  "intents": [
+    {
+      "key": "1a8393dd7205b7cccf0e19e5",
+      "intent": "factorial",
+      "goal": "compute the factorial of n",
+      "resolver": "rules",
+      "source": "let product be 1\ncount i from 2 to n\n  set product to product times i\nend\nreturn product"
+    },
+    {
+      "key": "34884c3e858d6e1cb31cb0fd",
+      "intent": "average_of",
+      "goal": "calculate the average of scores",
+      "resolver": "rules",
+      "source": "return average(scores)"
+    },
+    {
+      "key": "51eae08b8986a40e7f978d35",
+      "intent": null,
+      "goal": "greet the world",
+      "resolver": "rules",
+      "source": "say \"Hello, World!\""
+    },
+    {
+      "key": "fde15657d85fc2e44ac1e323",
+      "intent": "is_prime",
+      "goal": "check if n is prime",
+      "resolver": "rules",
+      "source": "let prime be n is at least 2\nlet d be 2\nwhile prime and d times d is at most n\n  if n modulo d is 0 then set prime to false\n  increase d by 1\nend\nreturn prime"
+    }
+  ]
+}

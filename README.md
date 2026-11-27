@@ -63,6 +63,21 @@ export JFLOW_AI_MODEL=gpt-4o-mini  # default
 * [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) covers the compiler pipeline, the intent engine, interop, extension points and the roadmap.
 * [examples/](examples) contains runnable programs.
 
+## Syntax highlighting on GitHub
+
+GitHub does not recognize `*.jflow` yet, so `.jflow` files are shown as plain text. Adding JFlow to [github-linguist/linguist](https://github.com/github-linguist/linguist) requires:
+
+1. An entry in `lib/linguist/languages.yml` with `extensions: [".jflow"]`, a unique `language_id`, and `tm_scope`/`ace_mode`.
+2. A TextMate grammar registered in `grammars.yml`.
+3. Sample files under `samples/JFlow/`.
+4. Enough public usage to meet Linguist's popularity threshold.
+
+Until then, this repo can map the extension to an existing language with a `.gitattributes` file:
+
+```
+*.jflow linguist-language=Java
+```
+
 ## License
 
 See [LICENSE](LICENSE).

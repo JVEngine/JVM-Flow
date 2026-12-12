@@ -66,6 +66,24 @@ public final class IntentEngine {
      * @param refresh    ignore existing lock entries
      */
     public Result resolve(Program program, LockFile lock, boolean generative, boolean refresh) {
+        return resolve(program, lock, generative, refresh, null);
+    }
+
+    /** Checks a candidate in place of a named intent's body, without using AI or changing the lock. */
+    public Result resolveWithCandidate(Program program, LockFile lock, String name, String source) {
+        for (int i = 0; i < program.statements().size(); i++) {
+            if (program.statements().get(i) instanceof Stmt.Intent intent && name.equals(intent.name())) {
+                return resolve(program, lock, false, false, new Candidate(i, source));
+            }
+        }
+        throw new JFlowException("I006", 0, 0, "No top-level intent named '" + name + "'",
+                "Use 'jflow explain' to list the program's intents.");
+    }
+
+    private record Candidate(int index, String source) {
+    }
+
+    private Result resolve(Program program, LockFile lock, boolean generative, boolean refresh, Candidate candidate) {
         List<Stmt> statements = new ArrayList<>(program.statements());
         List<Report> reports = new ArrayList<>();
         Set<String> globals = globalNames(statements);
@@ -77,6 +95,16 @@ public final class IntentEngine {
             }
             String key = key(intent);
             liveKeys.add(key);
+            if (candidate != null && candidate.index() == i) {
+                List<Diagnostic> problems = check(program.withStatements(List.copyOf(statements)), i, intent,
+                        candidate.source());
+                if (!problems.isEmpty()) {
+                    throw new JFlowException(problems);
+                }
+                statements.set(i, intent.withBody(Parser.parseStatementsAt(candidate.source(), intent.line())));
+                reports.add(new Report(intent, key, Status.RESOLVED, "candidate", candidate.source(), List.of()));
+                continue;
+            }
             if (intent.isResolved()) {
                 reports.add(new Report(intent, key, Status.WRITTEN, "author", null, List.of()));
                 continue;

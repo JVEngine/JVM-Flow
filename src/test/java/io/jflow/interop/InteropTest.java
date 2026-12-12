@@ -1,11 +1,17 @@
 package io.jflow.interop;
 
 import io.jflow.JFlow;
+import io.jflow.diag.JFlowException;
+import io.jflow.intent.LockFile;
 import org.junit.jupiter.api.Test;
 
+import java.io.InputStream;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class InteropTest {
@@ -50,6 +56,35 @@ class InteropTest {
                   say "caught"
                 end
                 """));
+    }
+
+    @Test
+    void jvmHostCallsNamedIntentWithContractsAndJavaInterop() {
+        JFlow jflow = JFlow.offline();
+        var program = jflow.compile("""
+                use java "java.lang.Math"
+                let floor be 5
+                define ordinary
+                  return 10
+                end
+                intent bounded with n: "return n or the floor, whichever is bigger"
+                  require n is at least 0
+                  ensure result is at least floor and result is at most 20
+                  return Math.max(floor, n)
+                end
+                """, "host.jflow", LockFile.empty(null), false, false).program();
+        var in = InputStream.nullInputStream();
+        assertEquals(5L, jflow.callIntent(program, "bounded", List.of(3), System.out, in));
+        assertEquals(12L, jflow.callIntent(program, "bounded", List.of(12), System.out, in));
+        var failure = assertThrows(JFlowException.class,
+                () -> jflow.callIntent(program, "bounded", List.of(-1), System.out, in));
+        assertEquals("R001", failure.diagnostics().get(0).code());
+        assertTrue(failure.diagnostics().get(0).message().contains("n is at least 0"));
+        var postcondition = assertThrows(JFlowException.class,
+                () -> jflow.callIntent(program, "bounded", List.of(21), System.out, in));
+        assertTrue(postcondition.diagnostics().get(0).message().contains("promised"));
+        assertThrows(JFlowException.class, () -> jflow.callIntent(program, "bounded", List.of(), System.out, in));
+        assertThrows(JFlowException.class, () -> jflow.callIntent(program, "ordinary", List.of(), System.out, in));
     }
 
     @Test

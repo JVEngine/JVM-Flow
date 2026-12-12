@@ -100,8 +100,24 @@ public final class JFlow {
         return engine.resolve(Parser.parse(source, fileName), lock, generative, refresh);
     }
 
+    /** Verifies a proposed body for a named intent, without writing source or lock files. */
+    public IntentEngine.Result checkCandidate(String source, String fileName, LockFile lock,
+                                              String intentName, String body) {
+        IntentEngine.Result result = engine.resolveWithCandidate(Parser.parse(source, fileName), lock, intentName, body);
+        verify(result, fileName);
+        return result;
+    }
+
     public void run(Program program, PrintStream out, InputStream in) {
         new Interpreter(out, in, bridges).run(program);
+    }
+
+    /**
+     * Initializes a verified program and calls a named intent with ordinary JVM values.
+     * Each call uses a fresh interpreter and runs top-level statements before invoking the intent.
+     */
+    public Object callIntent(Program program, String name, List<?> args, PrintStream out, InputStream in) {
+        return new Interpreter(out, in, bridges).runIntent(program, name, args);
     }
 
     /** Compiles (rules + lock only) and runs a source text, returning everything it printed. */

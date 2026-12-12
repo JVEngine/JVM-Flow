@@ -11,7 +11,7 @@ Output: exactly one `.jflow` file, in a single fenced block, and nothing else. T
 Rules for the output:
 
 1. Use only the constructs in section 3. Do not invent keywords.
-2. Prefer ordinary sentences over intents. Use an intent only when the user states a goal that is best left to the compiler (section 5).
+2. For a reusable goal, declare an intent with its inputs and any required preconditions and postconditions (section 5). Use ordinary sentences to implement the intent and for top-level setup and output.
 3. Give every named function and intent a single, clear purpose.
 4. Do not use `jflow resolve`, the lock file, or AI-generated bodies. Write every step yourself, unless the request is explicitly a goal.
 5. Keep output small. Add a `#` comment on the first line only when it helps a reader.
@@ -95,12 +95,17 @@ Conditions must be booleans. JFlow has no truthy values: write `if xs is empty`,
 
 ## 5. When to use an intent
 
-Use an intent for a goal, when the user describes *what* and not *how*:
+Use an intent for a goal the program needs to achieve. The goal and contracts describe *what* must hold; the body describes *how*, whether written by a person, a rule, or an AI tool:
 
 ```jflow
 intent factorial with n: "compute the factorial of n"
   require n is at least 0 otherwise "n must not be negative"
   ensure result is at least 1
+  let product be 1
+  count i from 2 to n
+    set product to product times i
+  end
+  return product
 end
 ```
 
@@ -109,7 +114,7 @@ Rules for intents, which the AI should follow:
 1. Give every parameter in the header and repeat it in the goal text.
 2. Put the contract in `require` (inputs) and `ensure` (`result`). These are checked on every run.
 3. Write the body yourself when you can. An intent without a body is only accepted when a built-in rule covers its goal (see LANGUAGE.md); otherwise `jflow check` reports I005.
-4. If the request needs a Java or Go library, add `use` at the top and call it directly. Do not use intents for library calls.
+4. If an intent needs a Java or Go library, add `use` at the top and call the library directly from the body. Do not use an intent to guess or regenerate an existing library API.
 
 ## 6. Builtins
 
@@ -125,7 +130,7 @@ Use this to convert any request. Fill in the steps in order.
 4. **Decisions:** "if/when/unless" → `if`; "otherwise/else" → `otherwise`.
 5. **Errors:** "must not", "at least", "required" → `require … otherwise "message"`; "try/recover" → `attempt`.
 6. **External libraries:** `use java …` or `use go …` at the top.
-7. **Goals without steps:** an `intent` with `require`/`ensure`.
+7. **Reusable goals:** an `intent` with inputs, appropriate `require`/`ensure` contracts, and explicit steps when possible.
 8. **Verify:** check each name is declared, each block has `end`, each `return` is inside a function, and each condition is a boolean.
 
 ### Worked example
@@ -165,4 +170,11 @@ Nothing else. If the request cannot be expressed (for example it needs a library
 
 ## 9. Validation loop
 
-The compiler gives every error a code, a line and a hint, in the form `file:line: error[CODE]: message`. An AI that receives this output should change only the lines the hint points to and resubmit. This is the same loop the built-in `jflow resolve` uses for intents.
+No editor plugin, model endpoint, or SDK is required. An AI tool or a person can run the same CLI:
+
+1. `jflow explain program.jflow --json` lists the intents, inputs, contracts, and implementation provenance. Read the source file for imports and for bodies marked `written`.
+2. Write only the replacement statements (no `intent` header, contracts, or enclosing `end`) and pass them to `jflow check-candidate program.jflow intent_name body.jflow --json`. Use `-` instead of the body path to read UTF-8 from stdin.
+3. Repair the body using the diagnostic codes and rerun the check. Candidate validation is structural: it does not execute the program, contact a model, modify the source, or write a lock file.
+4. After review, copy the accepted statements into the intent body, then use `jflow check program.jflow --json` and run the program or the host app's behavior checks.
+
+The JSON response is one UTF-8 object on stdout: `version`, `ok`, `file`, `intents`, and `diagnostics`. An intent has `name`, `line`, `goal`, `inputs`, `requires`, `ensures`, `key`, `status`, `resolver`, `source`, and `diagnostics`. Hand-written bodies are in the source file, so their `source` field is `null`. Diagnostics have `code`, `line`, `column`, `message`, and an optional `hint` (`null` if absent). Parsed candidate statements are attributed to the intent declaration, not inserted into the source. Exit `0` means the operation succeeded (inspection may still list `unresolved` intents); `1` means validation or program input failed; `2` means usage or an unreadable source/body.

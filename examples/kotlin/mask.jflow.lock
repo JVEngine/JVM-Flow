@@ -1,0 +1,12 @@
+{
+  "jflow_lock_version": 1,
+  "intents": [
+    {
+      "key": "76ef68e4d188e37321b30961",
+      "intent": "mask_digits",
+      "goal": "replace each ASCII digit in to_mask with an asterisk",
+      "resolver": "example",
+      "source": "let digits be new Regex(\"[0-9]\")\nreturn digits.replace(to_mask, \"*\")"
+    }
+  ]
+}

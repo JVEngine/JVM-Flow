@@ -20,6 +20,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * The reference interpreter: executes a verified, fully resolved program.
@@ -51,8 +52,32 @@ public final class Interpreter {
 
     /** Runs a program, converting runtime failures into {@link JFlowException}. */
     public void run(Program program) {
-        try {
+        execute(() -> {
             executeBody(program.statements(), globals);
+            return null;
+        });
+    }
+
+    /** Executes top-level initialization and calls one named intent. */
+    public Object runIntent(Program program, String name, List<?> args) {
+        return execute(() -> {
+            boolean declared = program.statements().stream()
+                    .anyMatch(s -> s instanceof Stmt.Intent intent && name.equals(intent.name()));
+            if (!declared) {
+                throw new RuntimeError("No top-level intent named '" + name + "'");
+            }
+            executeBody(program.statements(), globals);
+            if (!(globals.get(name) instanceof UserFunction intent) || intent.intent == null
+                    || !name.equals(intent.name())) {
+                throw new RuntimeError("'" + name + "' no longer refers to its named intent");
+            }
+            return callFunction(intent, args.stream().map(Values::normalize).toList());
+        });
+    }
+
+    private Object execute(Supplier<Object> action) {
+        try {
+            return action.get();
         } catch (RuntimeError e) {
             throw new JFlowException("R001", e.line(), 0, e.getMessage(), null);
         } catch (StackOverflowError e) {

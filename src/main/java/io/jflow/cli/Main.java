@@ -2,17 +2,22 @@ package io.jflow.cli;
 
 import io.jflow.JFlow;
 import io.jflow.ast.Stmt;
+import io.jflow.diag.Diagnostic;
 import io.jflow.diag.JFlowException;
 import io.jflow.intent.IntentEngine;
 import io.jflow.intent.LockFile;
+import io.jflow.util.Json;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * {@code jflow} command line.
@@ -20,6 +25,7 @@ import java.util.List;
  * <pre>
  *   jflow run     file.jflow            run (lock + deterministic rules, never AI)
  *   jflow check   file.jflow            parse, resolve and verify without running
+ *   jflow check-candidate file.jflow intent body  verify a replacement without writing it
  *   jflow resolve file.jflow [--refresh] complete intents (rules, then AI) and write file.jflow.lock
  *   jflow explain file.jflow            show every intent, how it is implemented and the code
  *   jflow version
@@ -36,6 +42,10 @@ public final class Main {
     }
 
     static int run(String[] args, PrintStream out, PrintStream err) {
+        return run(args, out, err, System.in);
+    }
+
+    static int run(String[] args, PrintStream out, PrintStream err, InputStream in) {
         List<String> rest = new ArrayList<>(List.of(args));
         boolean refresh = rest.remove("--refresh");
         if (rest.isEmpty() || rest.contains("-h") || rest.contains("--help") || rest.get(0).equals("help")) {
@@ -51,30 +61,40 @@ public final class Main {
             rest.add(0, "run");
             command = "run";
         }
-        if (rest.size() != 2 || !List.of("run", "check", "resolve", "explain").contains(command)) {
+        boolean candidate = command.equals("check-candidate");
+        boolean json = List.of("check", "check-candidate", "explain").contains(command) && rest.remove("--json");
+        if (rest.size() != (candidate ? 4 : 2)
+                || !List.of("run", "check", "check-candidate", "resolve", "explain").contains(command)
+                || (candidate && refresh)) {
             usage(err);
             return 2;
         }
-        Path file = Path.of(rest.get(1));
-        String source;
+        String name = rest.get(1);
         try {
-            source = Files.readString(file, StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            err.println("jflow: cannot read " + file + ": " + e.getMessage());
-            return 2;
-        }
-        String name = file.toString();
-        JFlow jflow = JFlow.standard(System.getenv());
-        try {
+            Path file = Path.of(name);
+            String source = readSource(file);
+            name = file.toString();
+            boolean generative = command.equals("resolve");
+            JFlow jflow = generative ? JFlow.standard(System.getenv()) : JFlow.offline();
             Path lockPath = LockFile.pathFor(file);
             LockFile lock = LockFile.load(lockPath);
-            boolean generative = command.equals("resolve");
-            IntentEngine.Result result = command.equals("explain") || generative
-                    ? jflow.complete(source, name, lock, generative, refresh)
-                    : jflow.compile(source, name, lock, false, refresh);
+            IntentEngine.Result result;
+            if (candidate) {
+                String body = rest.get(3).equals("-") ? new String(in.readAllBytes(), StandardCharsets.UTF_8)
+                        : readSource(Path.of(rest.get(3)));
+                result = jflow.checkCandidate(source, name, lock, rest.get(2), body);
+            } else {
+                result = command.equals("explain") || generative
+                        ? jflow.complete(source, name, lock, generative, refresh)
+                        : jflow.compile(source, name, lock, false, refresh);
+            }
+            if (json) {
+                printJson(out, name, result.reports(), List.of());
+                return 0;
+            }
             switch (command) {
-                case "run" -> jflow.run(result.program(), out, System.in);
-                case "check" -> out.println(name + ": ok (" + result.reports().size() + " intent(s))");
+                case "run" -> jflow.run(result.program(), out, in);
+                case "check", "check-candidate" -> out.println(name + ": ok (" + result.reports().size() + " intent(s))");
                 case "resolve" -> {
                     if (result.lockChanged()) {
                         lock.save();
@@ -91,13 +111,75 @@ public final class Main {
             }
             return 0;
         } catch (JFlowException e) {
-            out.flush();
-            err.println(e.format(name));
+            if (json) {
+                printJson(out, name, List.of(), e.diagnostics());
+            } else {
+                out.flush();
+                err.println(e.format(name));
+            }
             return 1;
+        } catch (IOException e) {
+            return commandError(out, err, json, name, "C001", e.getMessage(), 2);
         } catch (IllegalArgumentException | java.io.UncheckedIOException e) {
-            err.println("jflow: " + e.getMessage());
-            return 1;
+            return commandError(out, err, json, name, "C002", e.getMessage(), 1);
         }
+    }
+
+    private static String readSource(Path path) throws IOException {
+        try {
+            return Files.readString(path, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IOException("cannot read " + path + ": " + e.getMessage(), e);
+        }
+    }
+
+    private static int commandError(PrintStream out, PrintStream err, boolean json, String file,
+                                    String code, String message, int exit) {
+        if (json) {
+            printJson(out, file, List.of(), List.of(new Diagnostic(code, 0, 0, message, null)));
+        } else {
+            err.println("jflow: " + message);
+        }
+        return exit;
+    }
+
+    private static void printJson(PrintStream out, String file, List<IntentEngine.Report> reports,
+                                  List<Diagnostic> diagnostics) {
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("version", 1);
+        response.put("ok", diagnostics.isEmpty());
+        response.put("file", file);
+        response.put("intents", reports.stream().map(Main::jsonIntent).toList());
+        response.put("diagnostics", diagnostics.stream().map(Main::jsonDiagnostic).toList());
+        out.writeBytes((Json.write(response) + "\n").getBytes(StandardCharsets.UTF_8));
+        out.flush();
+    }
+
+    private static Map<String, Object> jsonIntent(IntentEngine.Report report) {
+        Stmt.Intent intent = report.intent();
+        Map<String, Object> value = new LinkedHashMap<>();
+        value.put("name", intent.name());
+        value.put("line", intent.line());
+        value.put("goal", intent.goal());
+        value.put("inputs", intent.params());
+        value.put("requires", intent.requires().stream().map(Stmt.Contract::text).toList());
+        value.put("ensures", intent.ensures().stream().map(Stmt.Contract::text).toList());
+        value.put("key", report.key());
+        value.put("status", report.status().name().toLowerCase(java.util.Locale.ROOT));
+        value.put("resolver", report.resolver());
+        value.put("source", report.source());
+        value.put("diagnostics", report.problems().stream().map(Main::jsonDiagnostic).toList());
+        return value;
+    }
+
+    private static Map<String, Object> jsonDiagnostic(Diagnostic diagnostic) {
+        Map<String, Object> value = new LinkedHashMap<>();
+        value.put("code", diagnostic.code());
+        value.put("line", diagnostic.line());
+        value.put("column", diagnostic.column());
+        value.put("message", diagnostic.message());
+        value.put("hint", diagnostic.hint());
+        return value;
     }
 
     private static String describe(IntentEngine.Report r) {
@@ -137,9 +219,11 @@ public final class Main {
 
                 usage:
                   jflow run     <file.jflow>              run a program (uses the lock file, never calls AI)
-                  jflow check   <file.jflow>              check a program without running it
+                  jflow check   <file.jflow> [--json]     check a program without running it
+                  jflow check-candidate <file.jflow> <intent> <body|-> [--json]
+                                                         check a replacement body (file or stdin) without writing it
                   jflow resolve <file.jflow> [--refresh]  complete intents with rules/AI and write <file>.lock
-                  jflow explain <file.jflow>              show each intent and the code that implements it
+                  jflow explain <file.jflow> [--json]      show each intent and the code that implements it
                   jflow version
 
                 AI (optional, only for 'resolve'):

@@ -1,0 +1,6 @@
+use java "kotlin.text.Regex"
+
+intent mask_digits with to_mask: "replace each ASCII digit in to_mask with an asterisk"
+  require to_mask is not empty
+  ensure length of result is equal to length of to_mask
+end

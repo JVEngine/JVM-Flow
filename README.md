@@ -76,13 +76,15 @@ java -jar target/jflow.jar check-candidate examples/kotlin/mask.jflow mask_digit
 
 Save only the proposed statements to `candidate.jflow`, or use `-` and pipe UTF-8 into the second command. Inspect the JSON diagnostics, revise the candidate, and run the check again. When satisfied, copy the body into the intent in `mask.jflow` and rerun the Kotlin app to check its behavior. No model account, editor plugin, or tool-specific SDK is required. See the [AI spec](docs/AI_SPEC.md#9-validation-loop) for the JSON fields and exit codes.
 
-## Planned improvements
+## Next steps
 
-* **One language spec for any AI tool.** Give each construct a recommended spelling and test canonical examples against the interpreter. Keep the spec, `.jflow` sources, and lock files independent of any editor, assistant, or model provider.
-* **Behavior checks for intents.** Add declared examples with expected results so tools can validate behavior in addition to parsing and verifying candidate bodies.
-* **Discoverable JVM APIs.** Give bridges a way to describe public call signatures, conversions, and return types. Expose this through the CLI so developers and AI can find real APIs, and let `check` verify calls where feasible. Pin library versions separately from intent bodies.
-* **One extension contract.** Keep Java and Kotlin in-process on the JVM. For other established languages, build on `ForeignBridge` and the Go adapter with a documented data format and error contract. Add bridges when a real application needs one.
-* **Measured on-device deployment.** Document offline JVM deployment with pinned intent bodies and measure startup time, memory, and package size. Use those results to decide when to add a JVM bytecode backend that packages individual programs as runnable JARs.
+The Kotlin demo and JSON repair loop work from PowerShell and Python. The next milestone is to prove the same workflow with two independent AI tools using only the public spec and CLI, then let a developer take over the resulting source and run it offline.
+
+1. **Make cross-platform verification repeatable.** Fix the existing Windows LF/CRLF test failures and automate the Kotlin smoke test on Windows and Linux. Verify that candidate checks leave source and lock files unchanged.
+2. **Prove tool portability.** Give each construct a recommended spelling in the AI spec and test canonical examples against the interpreter. Have two AI tools independently inspect, repair, and check `mask_digits` without tool-specific plugins. Have a developer adopt or edit a proposal and rerun the Kotlin app with no model configured.
+3. **Check behavior, not just structure.** Add intent examples with expected results and a CLI command that reports failures as JSON. Keep running examples separate from `check-candidate`, which does not execute code, and make acceptance an explicit developer action.
+4. **Make library APIs discoverable.** Expose public JVM signatures, conversions, and return types through the CLI so developers and assistants can find real Java and Kotlin APIs. Pin library versions separately from intent bodies. For other languages, build on `ForeignBridge` and the Go adapter with a documented data format and error contract.
+5. **Measure offline deployment.** Measure startup time, memory, and package size for a JFlow program with pinned intent bodies on a JVM-equipped device. Use those results to decide whether to add a bytecode backend that packages individual programs as runnable JARs.
 
 ## Documentation
 

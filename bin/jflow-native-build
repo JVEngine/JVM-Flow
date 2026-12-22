@@ -1,0 +1,24 @@
+#!/usr/bin/env sh
+# Requires a GraalVM JDK with native-image installed.
+set -e
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+JAR="$HERE/target/jflow.jar"
+CP="$JAR"
+if [ "${1:-}" = "--class-path" ]; then
+  if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+    echo "jflow-native-build: --class-path requires a value" >&2
+    exit 2
+  fi
+  CP="$CP:$2"
+  shift 2
+fi
+if [ "${1:-}" = "--" ]; then
+  shift
+fi
+IMAGE="${JFLOW_NATIVE_IMAGE:-native-image}"
+if ! command -v "$IMAGE" >/dev/null 2>&1; then
+  echo "jflow-native-build: install GraalVM Native Image or set JFLOW_NATIVE_IMAGE" >&2
+  exit 2
+fi
+(cd "$HERE" && mvn -q -DskipTests package) >&2
+exec "$IMAGE" --no-fallback -cp "$CP" "$@" io.jflow.cli.Main "$HERE/target/jflow-native"

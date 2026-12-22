@@ -48,6 +48,7 @@ public final class Main {
     static int run(String[] args, PrintStream out, PrintStream err, InputStream in) {
         List<String> rest = new ArrayList<>(List.of(args));
         boolean refresh = rest.remove("--refresh");
+        boolean allowHostInterop = rest.remove("--allow-host-interop");
         if (rest.isEmpty() || rest.contains("-h") || rest.contains("--help") || rest.get(0).equals("help")) {
             usage(rest.isEmpty() ? err : out);
             return rest.isEmpty() ? 2 : 0;
@@ -75,7 +76,8 @@ public final class Main {
             String source = readSource(file);
             name = file.toString();
             boolean generative = command.equals("resolve");
-            JFlow jflow = generative ? JFlow.standard(System.getenv()) : JFlow.offline();
+            JFlow jflow = generative ? JFlow.standard(System.getenv(), allowHostInterop)
+                    : JFlow.offline(allowHostInterop);
             Path lockPath = LockFile.pathFor(file);
             LockFile lock = LockFile.load(lockPath);
             IntentEngine.Result result;
@@ -218,7 +220,8 @@ public final class Main {
                 JFlow %s - an intent-based programming language
 
                 usage:
-                  jflow run     <file.jflow>              run a program (uses the lock file, never calls AI)
+                  jflow run     <file.jflow> [--allow-host-interop]
+                                                         run a program (uses the lock file, never calls AI)
                   jflow check   <file.jflow> [--json]     check a program without running it
                   jflow check-candidate <file.jflow> <intent> <body|-> [--json]
                                                          check a replacement body (file or stdin) without writing it
@@ -229,6 +232,18 @@ public final class Main {
                 AI (optional, only for 'resolve'):
                   JFLOW_AI_URL    OpenAI-compatible base URL, e.g. https://api.openai.com/v1
                   JFLOW_AI_KEY    API key
-                  JFLOW_AI_MODEL  model name (default gpt-4o-mini)""".formatted(JFlow.VERSION));
+                  JFLOW_AI_MODEL  model name (default gpt-4o-mini)
+
+                Host interop (trusted programs only):
+                  --allow-host-interop  enable Java, Go and service-loaded foreign bridges
+
+                POSIX launcher options (before the command):
+                  --class-path <paths>            add local JARs or class directories
+                  --module-path <paths>           add JPMS modules
+                  --add-modules <names>           root modules (default ALL-MODULE-PATH with a module path)
+                  --native-library-path <paths>   set java.library.path for JNI wrappers
+                  --enable-native-access <names>  native access for modules or ALL-UNNAMED
+                  These JVM options require --allow-host-interop before the command.
+                  --native                        use target/jflow-native (build with bin/jflow-native-build)""".formatted(JFlow.VERSION));
     }
 }

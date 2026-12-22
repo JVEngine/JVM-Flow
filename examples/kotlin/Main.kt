@@ -6,7 +6,7 @@ import java.nio.file.Path
 
 fun main(args: Array<String>) {
     val file = Path.of(args.firstOrNull() ?: "examples/kotlin/mask.jflow")
-    val jflow = JFlow.offline()
+    val jflow = JFlow.offline(true)
     val program = jflow.compile(
         Files.readString(file), file.toString(), LockFile.load(LockFile.pathFor(file)), false, false
     ).program()

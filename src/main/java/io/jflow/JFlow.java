@@ -44,15 +44,25 @@ public final class JFlow {
 
     /** Deterministic rules, plus an AI resolver when {@code JFLOW_AI_URL} is set. */
     public static JFlow standard(Map<String, String> env) {
+        return standard(env, false);
+    }
+
+    /** Deterministic rules and optional AI resolution, with explicit host-interop permission. */
+    public static JFlow standard(Map<String, String> env, boolean allowHostInterop) {
         List<IntentResolver> resolvers = new ArrayList<>();
         resolvers.add(new RuleBasedResolver());
         LlmResolver.fromEnvironment(env).ifPresent(resolvers::add);
-        return new JFlow(new Bridges(), resolvers);
+        return new JFlow(new Bridges(allowHostInterop), resolvers);
     }
 
     /** Offline configuration: rules only. */
     public static JFlow offline() {
-        return new JFlow(new Bridges(), List.of(new RuleBasedResolver()));
+        return offline(false);
+    }
+
+    /** Offline configuration with explicit host-interop permission. */
+    public static JFlow offline(boolean allowHostInterop) {
+        return new JFlow(new Bridges(allowHostInterop), List.of(new RuleBasedResolver()));
     }
 
     public Bridges bridges() {

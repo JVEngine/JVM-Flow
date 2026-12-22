@@ -129,7 +129,15 @@ Use this to convert any request. Fill in the steps in order.
 3. **Repetition:** `repeat`, `while`, `for each`, `count`. Pick the one that matches the wording: "n times" → `repeat n times`; "each item" → `for each`; "from a to b" → `count`.
 4. **Decisions:** "if/when/unless" → `if`; "otherwise/else" → `otherwise`.
 5. **Errors:** "must not", "at least", "required" → `require … otherwise "message"`; "try/recover" → `attempt`.
-6. **External libraries:** `use java …` or `use go …` at the top.
+6. **External libraries:** `use java …` or `use go …` at the top. Host interop
+   requires explicit `--allow-host-interop`. External Java JARs/modules and JNI
+   wrappers are configured using JVM startup paths, not new language syntax;
+   on POSIX, place `--class-path`, `--module-path`, `--add-modules`, or
+   `--native-library-path` before the CLI command; JNI wrappers may also need
+   `--enable-native-access` with their module name or `ALL-UNNAMED` on supported
+   JDKs. Go imports currently accept only standard-library packages. GraalVM
+   native executables require external Java dependencies and reflection/JNI
+   metadata at image build time.
 7. **Reusable goals:** an `intent` with inputs, appropriate `require`/`ensure` contracts, and explicit steps when possible.
 8. **Verify:** check each name is declared, each block has `end`, each `return` is inside a function, and each condition is a boolean.
 

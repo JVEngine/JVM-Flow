@@ -175,8 +175,21 @@ use go package "math" as m
 say strings.ToUpper("go"), m.Sqrt(2), m.Pi
 ```
 
+Host interop is disabled by default because bridge calls execute code with the
+current process's privileges. For trusted source, pass `--allow-host-interop`
+to the CLI or explicitly enable bridges when embedding JFlow. This is not a
+sandbox; do not enable it for untrusted source.
+
+The POSIX launcher accepts `--class-path`, `--module-path`, `--add-modules`,
+`--native-library-path`, and `--enable-native-access` before the command, together with
+`--allow-host-interop`. These are JVM startup settings, not JFlow syntax:
+they add local JARs/classes, exported JPMS modules, and JNI library directories.
+Firmware integrations can import a Java driver or JNI wrapper using the same
+`use java` syntax. See the README for direct JVM/Windows commands and the
+optional GraalVM native build, whose dependencies must be included at build time.
+
 * **Java**: you can use static fields and methods, constructors (`new T(…)` or `new T with a and b`), instance methods, and properties (`obj.name` reads a public field, `name()`, `getName()` or `isName()`). Numbers convert to the closest parameter type. Overload choice is deterministic: the lowest conversion cost wins, and ties are broken alphabetically by signature. Java exceptions become JFlow failures that `attempt` can catch.
-* **Go**: you can call exported functions and read exported variables/constants. Values travel as JSON (numbers, text, booleans, lists, maps). A function that returns `(value, error)` gives back `value` or fails with the error. Packages outside the standard library are fetched by `go mod tidy` on first use. Set `JFLOW_GO` to choose the `go` binary.
+* **Go**: you can call exported functions and read exported variables/constants. Values travel as JSON (numbers, text, booleans, lists, maps). A function that returns `(value, error)` gives back `value` or fails with the error. Only standard-library packages are accepted; module downloads are disabled. Set `JFLOW_GO` to choose the `go` binary.
 
 ## Builtins
 

@@ -129,7 +129,32 @@ How a body is found when you don't write one:
 2. **Rules**: deterministic patterns built into the compiler, for example *say/print …*, *greet X*, *factorial of n*, *n-th fibonacci number*, *is n prime*, *n is even/odd*, *sum/average/largest/smallest/length of xs*, *sort/reverse xs [in descending order]*, *square/cube/double/half of n*, *add/multiply/subtract/divide*, *count from a to b*.
 3. **AI**, only in `jflow resolve`. The model's proposal must parse and pass the verifier. If it does not, the diagnostics are sent back to the model for up to 3 attempts. Accepted code goes into the lock file.
 
-Generated code may not contain `use`, `define` or `intent`. Contracts are checked every time the intent runs. Use `jflow explain file.jflow` to see the code behind every intent.
+Generated code may not contain `use`, `define`, `intent` or `example`. Contracts are checked every time the intent runs. Use `jflow explain file.jflow` to see the code behind every intent.
+
+### Behavior examples
+
+At the top level, declare examples of named intents with expected results:
+
+```jflow
+example factorial(5) expect 120
+example factorial(0) expect 1
+```
+
+Run them with `jflow test-examples program.jflow [--json]`. Each example gets
+a fresh interpreter and runs all top-level statements first; expected
+expressions are evaluated before the call and compared using JFlow equality.
+Expected values must be acyclic JFlow data (numbers, text, booleans, nothing,
+lists, or records); lists and records are snapshotted before the call.
+JFlow output is discarded and standard input is empty. Side effects still
+occur, including host calls when explicitly enabled. The command is not a
+sandbox and cannot stop a nonterminating program. Empty example sets and
+failing examples return exit code 1. Examples are not executed by `run`,
+`check`, `check-candidate`, or `resolve`, and this command does not write
+source or lock files.
+`jflow test-candidate program.jflow intent_name body.jflow [--json]` runs
+all examples with a structurally verified temporary replacement for the named
+intent. Use `-` for the body to read it from stdin. It also never writes the
+source or lock file; adopting a passing candidate is an explicit action.
 
 ## Errors and contracts
 
@@ -158,7 +183,9 @@ Errors are reported as `file:line: error[CODE]: message` with a `hint:` line. Th
   * V007 a sentence with no effect
   * V008 unknown bridge
   * V009 wrong number of inputs
+  * V010 example is nested or does not call a named intent
 * `I…`: intent resolution errors.
+* `E001`: no behavior examples to run.
 * `R…`: runtime errors.
 
 ## Using Java and Go

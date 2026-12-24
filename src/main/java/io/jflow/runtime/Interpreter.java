@@ -17,6 +17,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -73,6 +74,52 @@ public final class Interpreter {
             }
             return callFunction(intent, args.stream().map(Values::normalize).toList());
         });
+    }
+
+    /** Runs one example after normal initialization in this fresh interpreter. */
+    public ExampleResult runExample(Program program, Stmt.Example example) {
+        return (ExampleResult) execute(() -> {
+            executeBody(program.statements(), globals);
+            Object expected = snapshotExampleValue(eval(example.expected(), globals), new IdentityHashMap<>());
+            String name = example.intent();
+            if (!(globals.get(name) instanceof UserFunction intent) || intent.intent == null
+                    || !name.equals(intent.name())) {
+                throw new RuntimeError("'" + name + "' no longer refers to its named intent").atLine(example.line());
+            }
+            Object actual = callFunction(intent, evalAll(example.args(), globals));
+            return new ExampleResult(Values.equal(expected, actual), Values.repr(expected), Values.repr(actual));
+        });
+    }
+
+    public record ExampleResult(boolean passed, String expected, String actual) {
+    }
+
+    private static Object snapshotExampleValue(Object value, IdentityHashMap<Object, Boolean> visiting) {
+        if (value == null || value instanceof String || value instanceof Number || value instanceof Boolean) {
+            return value;
+        }
+        if (visiting.put(value, true) != null) {
+            throw new RuntimeError("An example's expected value cannot contain cycles");
+        }
+        try {
+            if (value instanceof List<?> list) {
+                List<Object> copy = new ArrayList<>();
+                for (Object element : list) {
+                    copy.add(snapshotExampleValue(element, visiting));
+                }
+                return copy;
+            }
+            if (value instanceof Map<?, ?> map) {
+                Map<Object, Object> copy = new LinkedHashMap<>();
+                for (var entry : map.entrySet()) {
+                    copy.put(entry.getKey(), snapshotExampleValue(entry.getValue(), visiting));
+                }
+                return copy;
+            }
+            throw new RuntimeError("An example's expected value must be JFlow data, not " + Values.typeName(value));
+        } finally {
+            visiting.remove(value);
+        }
     }
 
     private Object execute(Supplier<Object> action) {
@@ -332,6 +379,8 @@ public final class Interpreter {
             }
         } else if (s instanceof Stmt.Fail f) {
             throw new RuntimeError(Values.text(eval(f.message(), env)));
+        } else if (s instanceof Stmt.Example) {
+            // Examples are metadata during normal execution.
         } else if (s instanceof Stmt.Intent i) {
             if (!i.isResolved()) {
                 throw new RuntimeError("Intent " + i.displayName() + " has no implementation yet");

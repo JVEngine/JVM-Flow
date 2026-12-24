@@ -292,6 +292,17 @@ public final class Parser {
             boolean callLike = next.type() == TokenType.LPAREN || next.type() == TokenType.ASSIGN
                     || next.type() == TokenType.DOT;
             switch (t.lower()) {
+                case "example":
+                    if (next.type() == TokenType.WORD && peek(2).type() == TokenType.LPAREN) {
+                        advance();
+                        Expr call = expression();
+                        if (!(call instanceof Expr.Call c) || !(c.callee() instanceof Expr.Variable v)) {
+                            throw error("An example must call a named intent", null);
+                        }
+                        expectWord("expect", "Write: example intent_name(inputs) expect result");
+                        return new Stmt.Example(v.name(), List.copyOf(c.args()), expression(), t.line() + lineOffset);
+                    }
+                    break;
                 case "give":
                     if (next.is("back")) {
                         advance();

@@ -10,6 +10,7 @@ import io.jflow.util.Json;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -62,10 +63,13 @@ public final class Main {
             rest.add(0, "run");
             command = "run";
         }
-        boolean candidate = command.equals("check-candidate");
-        boolean json = List.of("check", "check-candidate", "explain").contains(command) && rest.remove("--json");
+        boolean candidate = command.equals("check-candidate") || command.equals("test-candidate");
+        boolean behavior = command.equals("test-examples") || command.equals("test-candidate");
+        boolean json = List.of("check", "check-candidate", "explain", "test-examples", "test-candidate").contains(command)
+                && rest.remove("--json");
         if (rest.size() != (candidate ? 4 : 2)
-                || !List.of("run", "check", "check-candidate", "resolve", "explain").contains(command)
+                || !List.of("run", "check", "check-candidate", "resolve", "explain",
+                            "test-examples", "test-candidate").contains(command)
                 || (candidate && refresh)) {
             usage(err);
             return 2;
@@ -90,7 +94,7 @@ public final class Main {
                         ? jflow.complete(source, name, lock, generative, refresh)
                         : jflow.compile(source, name, lock, false, refresh);
             }
-            if (json) {
+            if (json && !behavior) {
                 printJson(out, name, result.reports(), List.of());
                 return 0;
             }
@@ -109,6 +113,9 @@ public final class Main {
                     jflow.verify(result, name);
                 }
                 case "explain" -> explain(result, out);
+                case "test-examples", "test-candidate" -> {
+                    return testExamples(jflow, result, name, out, json);
+                }
                 default -> throw new IllegalStateException(command);
             }
             return 0;
@@ -125,6 +132,59 @@ public final class Main {
         } catch (IllegalArgumentException | java.io.UncheckedIOException e) {
             return commandError(out, err, json, name, "C002", e.getMessage(), 1);
         }
+    }
+
+    private static int testExamples(JFlow jflow, IntentEngine.Result program, String file, PrintStream out,
+                                    boolean json) {
+        List<Stmt.Example> examples = program.program().statements().stream()
+                .filter(Stmt.Example.class::isInstance).map(Stmt.Example.class::cast).toList();
+        if (examples.isEmpty()) {
+            throw new JFlowException("E001", 0, 0, "No behavior examples were found",
+                    "Add an example such as 'example twice(2) expect 4'.");
+        }
+        List<Map<String, Object>> results = new ArrayList<>();
+        boolean ok = true;
+        try (PrintStream ignored = new PrintStream(OutputStream.nullOutputStream(), true, StandardCharsets.UTF_8)) {
+            for (Stmt.Example example : examples) {
+                Map<String, Object> entry = new LinkedHashMap<>();
+                entry.put("intent", example.intent());
+                entry.put("line", example.line());
+                try {
+                    var result = jflow.runExample(program.program(), example, ignored, InputStream.nullInputStream());
+                    entry.put("passed", result.passed());
+                    entry.put("expected", result.expected());
+                    entry.put("actual", result.actual());
+                    entry.put("diagnostics", List.of());
+                    ok &= result.passed();
+                } catch (JFlowException e) {
+                    entry.put("passed", false);
+                    entry.put("expected", null);
+                    entry.put("actual", null);
+                    entry.put("diagnostics", e.diagnostics().stream().map(Main::jsonDiagnostic).toList());
+                    ok = false;
+                }
+                results.add(entry);
+            }
+        }
+        if (json) {
+            Map<String, Object> response = new LinkedHashMap<>();
+            response.put("version", 1);
+            response.put("ok", ok);
+            response.put("file", file);
+            response.put("examples", results);
+            response.put("diagnostics", List.of());
+            out.writeBytes((Json.write(response) + "\n").getBytes(StandardCharsets.UTF_8));
+            out.flush();
+        } else {
+            for (Map<String, Object> entry : results) {
+                out.println(file + ":" + entry.get("line") + ": "
+                        + (Boolean.TRUE.equals(entry.get("passed")) ? "PASS " : "FAIL ") + entry.get("intent")
+                        + (entry.get("actual") != null
+                        ? " expected " + entry.get("expected") + ", got " + entry.get("actual")
+                        : " " + entry.get("diagnostics")));
+            }
+        }
+        return ok ? 0 : 1;
     }
 
     private static String readSource(Path path) throws IOException {
@@ -225,6 +285,9 @@ public final class Main {
                   jflow check   <file.jflow> [--json]     check a program without running it
                   jflow check-candidate <file.jflow> <intent> <body|-> [--json]
                                                          check a replacement body (file or stdin) without writing it
+                  jflow test-examples <file.jflow> [--json]  execute declared behavior examples
+                  jflow test-candidate <file.jflow> <intent> <body|-> [--json]
+                                                         test a replacement without writing it
                   jflow resolve <file.jflow> [--refresh]  complete intents with rules/AI and write <file>.lock
                   jflow explain <file.jflow> [--json]      show each intent and the code that implements it
                   jflow version

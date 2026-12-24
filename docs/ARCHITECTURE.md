@@ -74,7 +74,7 @@ This deployment option is separate from the planned program-compilation backend.
 
 1. A JVM bytecode backend (ASM) producing runnable `.jar`s, cross-checked against the interpreter.
 2. Static types inferred from usage and contracts, plus richer verifier rules (contract consistency, unreachable code).
-3. Intent examples (`example factorial(5) is 120`) executed during `resolve` as acceptance tests for AI proposals.
+3. Expand intent examples and explicit acceptance workflows for AI proposals.
 4. Modules (`use jflow "lib/x.jflow"`), records/classes, and a package manager.
 5. A Language Server (diagnostics, hover showing the locked code of an intent, "resolve intent" code action).
 6. More bridges, such as Python and Kotlin.

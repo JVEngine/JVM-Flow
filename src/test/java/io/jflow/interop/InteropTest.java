@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 class InteropTest {
 
     private static String run(String src) {
-        return JFlow.offline(true).runToString(src, "");
+        return JFlow.offline(true).runToString(src, "").replace("\r\n", "\n");
     }
 
     @Test

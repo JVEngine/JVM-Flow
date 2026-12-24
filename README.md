@@ -46,6 +46,8 @@ bin/jflow explain examples/intents.jflow
 | `jflow run file.jflow [--allow-host-interop]` | compile and run (lock file + deterministic rules only) |
 | `jflow check file.jflow [--json] [--allow-host-interop]` | parse, complete intents and verify without running |
 | `jflow check-candidate file.jflow name body.jflow [--json] [--allow-host-interop]` | verify a proposed replacement for a named intent without running it or writing files; use `-` for stdin |
+| `jflow test-examples file.jflow [--json] [--allow-host-interop]` | execute top-level intent behavior examples and report pass/fail |
+| `jflow test-candidate file.jflow name body.jflow [--json] [--allow-host-interop]` | run examples against an unaccepted replacement body; use `-` for stdin |
 | `jflow resolve file.jflow [--refresh] [--allow-host-interop]` | complete intents with rules, then AI; verify; write `file.jflow.lock` |
 | `jflow explain file.jflow [--json] [--allow-host-interop]` | show each intent and where its implementation came from |
 | `jflow version` | print the version |
@@ -84,6 +86,32 @@ java -jar target/jflow.jar check-candidate examples/kotlin/mask.jflow mask_digit
 ```
 
 Save only the proposed statements to `candidate.jflow`, or use `-` and pipe UTF-8 into the second command. Inspect the JSON diagnostics, revise the candidate, and run the check again. When satisfied, copy the body into the intent in `mask.jflow` and rerun the Kotlin app to check its behavior. No model account, editor plugin, or tool-specific SDK is required. See the [AI spec](docs/AI_SPEC.md#9-validation-loop) for the JSON fields and exit codes.
+
+## Intent behavior examples
+
+Declare examples at the top level and run them explicitly:
+
+```jflow
+intent twice with n: "compute the double of n"
+  return n times 2
+end
+example twice(5) expect 10
+```
+
+`jflow test-examples program.jflow --json` verifies the program and reports
+each example. An example executes in a fresh interpreter, including all
+top-level initialization, before evaluating the expected expression and
+calling the named intent. Output from JFlow statements is discarded, and
+standard input is empty. Top-level and intent side effects still happen; use
+only trusted programs and provide host interop explicitly if needed. This is
+not a sandbox or timeout. `run`, `check`, `check-candidate`, and `resolve` do
+not execute examples. Expected values are acyclic JFlow data; lists and
+records are snapshotted before the call. Tests do not accept or write implementations.
+To test a proposed replacement before accepting it, use
+`jflow test-candidate program.jflow intent_name candidate.jflow --json`;
+all examples run against the temporary replacement and source and lock remain
+unchanged. Use a body file (rather than `-`) when the candidate itself must
+be supplied independently of stdin.
 
 ## External JVM modules, JNI, and firmware
 
@@ -151,9 +179,11 @@ plugins or firmware drivers, use JVM mode, including a GraalVM JVM.
 
 The Kotlin demo and JSON repair loop work from PowerShell and Python. The next milestone is to prove the same workflow with two independent AI tools using only the public spec and CLI, then let a developer take over the resulting source and run it offline.
 
-1. **Make cross-platform verification repeatable.** Fix the existing Windows LF/CRLF test failures and automate the Kotlin smoke test on Windows and Linux. Verify that candidate checks leave source and lock files unchanged.
+CI runs the Maven suite and Kotlin interop smoke test on Linux and Windows; candidate-check tests verify source and lock files remain unchanged.
+
+1. **Make cross-platform verification repeatable.** Monitor the Linux and Windows CI runs and expand platform coverage as new integration paths are added.
 2. **Prove tool portability.** Give each construct a recommended spelling in the AI spec and test canonical examples against the interpreter. Have two AI tools independently inspect, repair, and check `mask_digits` without tool-specific plugins. Have a developer adopt or edit a proposal and rerun the Kotlin app with no model configured.
-3. **Check behavior, not just structure.** Add intent examples with expected results and a CLI command that reports failures as JSON. Keep running examples separate from `check-candidate`, which does not execute code, and make acceptance an explicit developer action.
+3. **Check behavior, not just structure.** Expand intent examples and behavior coverage; accepting proposed implementations remains an explicit developer action.
 4. **Make library APIs discoverable.** Expose public JVM signatures, conversions, and return types through the CLI so developers and assistants can find real Java and Kotlin APIs. Pin library versions separately from intent bodies. For other languages, build on `ForeignBridge` and the Go adapter with a documented data format and error contract.
 5. **Measure offline deployment.** Measure startup time, memory, and package size for a JFlow program with pinned intent bodies on a JVM-equipped device. Use those results to decide whether to add a bytecode backend that packages individual programs as runnable JARs.
 

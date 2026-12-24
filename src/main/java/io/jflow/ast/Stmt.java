@@ -83,6 +83,10 @@ public sealed interface Stmt {
     record Fail(Expr message, int line) implements Stmt {
     }
 
+    /** A top-level behavior example, executed only by the examples command. */
+    record Example(String intent, List<Expr> args, Expr expected, int line) implements Stmt {
+    }
+
     /**
      * An intent declaration: a human goal plus optional contracts and an
      * optional implementation. A named intent behaves like a function; an

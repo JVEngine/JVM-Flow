@@ -16,6 +16,9 @@ end
 
 intent is_prime with n: "check if n is prime" end
 
+example factorial(5) expect 120
+example is_prime(9) expect false
+
 intent fizzbuzz with limit: "print fizz buzz from 1 to limit"
   # A hand-written body always wins; the goal documents what it does.
   count i from 1 to limit

@@ -34,6 +34,13 @@ Java, Go, and service-loaded foreign bridges.
 
 You need Java 17+ and Maven. The Go toolchain is only needed for `use go`.
 
+To try a prebuilt pre-release, download `jflow.jar` from
+[GitHub Releases](https://github.com/JVEngine/JVM-Flow/releases) and run
+`java -jar jflow.jar version`. Pre-releases are experimental and not
+recommended for production use.
+
+To build from source:
+
 ```sh
 mvn package                 # builds target/jflow.jar and runs the tests
 bin/jflow run examples/hello.jflow

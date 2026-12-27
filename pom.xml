@@ -6,7 +6,7 @@
 
   <groupId>io.jflow</groupId>
   <artifactId>jflow</artifactId>
-  <version>0.1.0-SNAPSHOT</version>
+  <version>0.1.0</version>
   <packaging>jar</packaging>
   <name>JFlow</name>
   <description>JFlow: an intent-based, human-language programming language for the JVM with AI-assisted intent resolution.</description>

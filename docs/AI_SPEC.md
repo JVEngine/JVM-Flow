@@ -61,6 +61,7 @@ use          := "use java" ("class")? STRING ("as" NAME)?
               | "use go" ("package")? STRING ("as" NAME)?
 intent       := "intent" NAME ("with" NAME ("and" NAME)*)? ":" STRING block "end"
               | "intent" STRING "end"
+example      := "example" NAME "(" expr, ... ")" "expect" expr  # top level; named intents only
 call         := NAME "(" expr, ... ")"  |  "call" NAME "with" expr "and" expr ...
 ```
 
@@ -92,6 +93,7 @@ Conditions must be booleans. JFlow has no truthy values: write `if xs is empty`,
 * **Sentences with no effect** are errors (V007), e.g. a bare `x + 1` on its own line. Use `say` or assign it.
 * **Arity:** call with exactly the declared number of inputs (V009).
 * **Bridges:** only names introduced by `use` are valid (V008).
+* **Examples:** top-level `example intent_name(inputs) expect result` declares a behavior check; it is not run during normal execution or structural verification.
 
 ## 5. When to use an intent
 
@@ -135,7 +137,8 @@ Use this to convert any request. Fill in the steps in order.
    on POSIX, place `--class-path`, `--module-path`, `--add-modules`, or
    `--native-library-path` before the CLI command; JNI wrappers may also need
    `--enable-native-access` with their module name or `ALL-UNNAMED` on supported
-   JDKs. Go imports currently accept only standard-library packages. GraalVM
+   JDKs. External Go imports require a selected Go project with pinned go.mod
+   and go.sum and a preloaded module cache; JFlow does not download modules. GraalVM
    native executables require external Java dependencies and reflection/JNI
    metadata at image build time.
 7. **Reusable goals:** an `intent` with inputs, appropriate `require`/`ensure` contracts, and explicit steps when possible.
@@ -183,6 +186,14 @@ No editor plugin, model endpoint, or SDK is required. An AI tool or a person can
 1. `jflow explain program.jflow --json` lists the intents, inputs, contracts, and implementation provenance. Read the source file for imports and for bodies marked `written`.
 2. Write only the replacement statements (no `intent` header, contracts, or enclosing `end`) and pass them to `jflow check-candidate program.jflow intent_name body.jflow --json`. Use `-` instead of the body path to read UTF-8 from stdin.
 3. Repair the body using the diagnostic codes and rerun the check. Candidate validation is structural: it does not execute the program, contact a model, modify the source, or write a lock file.
-4. After review, copy the accepted statements into the intent body, then use `jflow check program.jflow --json` and run the program or the host app's behavior checks.
+4. Run `jflow test-candidate program.jflow intent_name body.jflow --json` to test declared examples against the temporary replacement before accepting it. After review, copy the statements into the intent body, then use `jflow check program.jflow --json` and `jflow test-examples program.jflow --json`. Example execution is separate from structural candidate checking: it runs all top-level statements for each example, discards JFlow output, reads empty stdin, and can have side effects. It does not accept or write code.
 
 The JSON response is one UTF-8 object on stdout: `version`, `ok`, `file`, `intents`, and `diagnostics`. An intent has `name`, `line`, `goal`, `inputs`, `requires`, `ensures`, `key`, `status`, `resolver`, `source`, and `diagnostics`. Hand-written bodies are in the source file, so their `source` field is `null`. Diagnostics have `code`, `line`, `column`, `message`, and an optional `hint` (`null` if absent). Parsed candidate statements are attributed to the intent declaration, not inserted into the source. Exit `0` means the operation succeeded (inspection may still list `unresolved` intents); `1` means validation or program input failed; `2` means usage or an unreadable source/body.
+
+For `test-examples --json` and `test-candidate --json`, successful compilation returns `version`, `ok`,
+`file`, `examples`, and `diagnostics`. Each example contains `intent`, `line`,
+`passed`, `expected`, `actual`, and `diagnostics`. Expected and actual values
+are JFlow representations as strings, or `null` when execution fails; errors
+carry structured runtime diagnostics. Compilation and empty-example failures
+use the normal diagnostic response. Exit 1 indicates any failed example, an
+empty example set, or a compile error.

@@ -1,6 +1,7 @@
 package io.jflow;
 
 import io.jflow.ast.Program;
+import io.jflow.ast.Stmt;
 import io.jflow.diag.Diagnostic;
 import io.jflow.diag.JFlowException;
 import io.jflow.intent.IntentEngine;
@@ -128,6 +129,12 @@ public final class JFlow {
      */
     public Object callIntent(Program program, String name, List<?> args, PrintStream out, InputStream in) {
         return new Interpreter(out, in, bridges).runIntent(program, name, args);
+    }
+
+    /** Runs a verified example in a fresh interpreter, including top-level initialization. */
+    public Interpreter.ExampleResult runExample(Program program, Stmt.Example example,
+                                                 PrintStream out, InputStream in) {
+        return new Interpreter(out, in, bridges).runExample(program, example);
     }
 
     /** Compiles (rules + lock only) and runs a source text, returning everything it printed. */

@@ -39,6 +39,7 @@ public final class Verifier {
     private final Set<String> languages;
     private final List<Diagnostic> diagnostics = new ArrayList<>();
     private final Map<String, Integer> arities = new HashMap<>();
+    private final Set<String> intentNames = new HashSet<>();
 
     public Verifier(Bridges bridges) {
         this.bridges = bridges;
@@ -56,6 +57,7 @@ public final class Verifier {
     public List<Diagnostic> check(Program program) {
         diagnostics.clear();
         arities.clear();
+        intentNames.clear();
         Set<String> globals = new HashSet<>(Builtins.all().keySet());
         collectNames(program.statements(), globals);
         Set<String> seen = new HashSet<>();
@@ -68,6 +70,7 @@ public final class Verifier {
             } else if (s instanceof Stmt.Intent i && i.name() != null) {
                 name = i.name();
                 arity = i.params().size();
+                intentNames.add(name);
             }
             if (name != null) {
                 if (!seen.add(name)) {
@@ -240,6 +243,12 @@ public final class Verifier {
             block(a.handler(), scope, ctx.nested());
         } else if (s instanceof Stmt.Fail f) {
             expr(f.message(), scope);
+        } else if (s instanceof Stmt.Example e) {
+            if (!ctx.topLevel() || !intentNames.contains(e.intent())) {
+                error("V010", e.line(), "An example must be at the top level and call a named intent", null);
+            }
+            expr(new Expr.Call(new Expr.Variable(e.intent(), e.line()), e.args(), e.line()), scope);
+            expr(e.expected(), scope);
         } else if (s instanceof Stmt.Intent i) {
             if (!ctx.topLevel()) {
                 error("V005", s.line(), "Intents must be declared at the top level of a file", null);

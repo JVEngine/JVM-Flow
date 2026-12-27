@@ -202,9 +202,10 @@ public final class IntentEngine {
 
     private static void forbid(List<Stmt> body, List<Diagnostic> out) {
         for (Stmt s : body) {
-            if (s instanceof Stmt.Use || s instanceof Stmt.Intent || s instanceof Stmt.FunctionDef) {
+            if (s instanceof Stmt.Use || s instanceof Stmt.Intent || s instanceof Stmt.FunctionDef
+                    || s instanceof Stmt.Example) {
                 out.add(new Diagnostic("I002", s.line(), 0,
-                        "An intent implementation may not contain 'use', 'define' or 'intent'",
+                        "An intent implementation may not contain 'use', 'define', 'intent' or 'example'",
                         "Imports and declarations belong to the program, not to generated code."));
             } else if (s instanceof Stmt.If i) {
                 forbid(i.then(), out);

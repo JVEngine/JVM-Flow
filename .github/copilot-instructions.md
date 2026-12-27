@@ -13,9 +13,9 @@ Use JDK 17+ and Maven from the repository root. Go is required only for Go inter
 | Run one test method | `mvn "-Dtest=LanguageTest#variablesAndArithmetic" test` |
 | Check a JFlow program without executing it (PowerShell, after packaging) | `java -jar target\jflow.jar check examples\hello.jflow` |
 
-On POSIX shells, `bin/jflow` wraps `java -jar` and builds the JAR if it is missing; rerun `mvn package` after changing Java sources.
+On POSIX shells, `bin/jflow` launches the main class with Java and builds the JAR if it is missing; rerun `mvn package` after changing Java sources.
 
-On Windows, `IntentEngineTest` and `InteropTest` have existing LF-versus-CRLF output assertion failures. `TestSupport` already normalizes CRLF for language tests.
+Normalize CRLF to LF when asserting captured console output; `TestSupport` already does this for language tests.
 
 ## Architecture
 

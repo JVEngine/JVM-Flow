@@ -30,7 +30,7 @@ class IntentEngineTest {
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         jflow.run(result.program(), new PrintStream(buffer, true, StandardCharsets.UTF_8),
                 new ByteArrayInputStream(new byte[0]));
-        return buffer.toString(StandardCharsets.UTF_8);
+        return buffer.toString(StandardCharsets.UTF_8).replace("\r\n", "\n");
     }
 
     @Test
@@ -49,7 +49,7 @@ class IntentEngineTest {
                 intent "say the total" end
                 intent "greet Grace Hopper" end
                 say factorial(6), fib(10), add(2, 3), biggest([4, 8, 1]), check(3), prime(97), ordered([2, 9, 4])
-                """, "");
+                """, "").replace("\r\n", "\n");
         assertEquals("42\nHello, Grace Hopper!\n720 55 5 8 false true [9, 4, 2]\n", out);
     }
 
@@ -78,7 +78,7 @@ class IntentEngineTest {
                 intent "greet the world"
                   say "custom"
                 end
-                """, ""));
+                """, "").replace("\r\n", "\n"));
     }
 
     @Test

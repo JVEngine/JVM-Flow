@@ -42,11 +42,11 @@ The design follows the "AI-intent compiler" plan in [smaruf/python-ai-course `ai
 
 ## Determinism guarantees
 
-* `jflow run` and `jflow check` only use the lock file and deterministic resolvers. They never use the network.
+* `jflow run` and `jflow check` only use the lock file and deterministic resolvers. They do not download dependencies or contact a model; trusted foreign code can itself use the network.
 * Lock entries are keyed by `sha256(name, inputs, normalised goal, contract text)`. If you edit an intent, its old entry no longer matches. A locked body that stops compiling is reported (`I003`) instead of being silently regenerated.
 * AI requests use `temperature: 0`. Whatever comes back is only trusted after verification, and is pinned in the lock file.
 * Java overload resolution is cost-based with an alphabetical tie-break, so the same call always selects the same method.
-* Go shims are content-addressed (`$JFLOW_CACHE/go`, else `$XDG_CACHE_HOME/jflow/go`, else `~/.cache/jflow/go`, then `/<hash>`) and rebuilt only when the package/member changes. The cache directory is private (0700) and must be owned by the current user. Binaries are built in a scratch directory and moved into place atomically. Builds and calls are bounded by a timeout.
+* Go shims are content-addressed (`$JFLOW_CACHE/go`, else `$XDG_CACHE_HOME/jflow/go`, else `~/.cache/jflow/go`, then `/<hash>`); the key covers the package/member, toolchain environment and pinned Go metadata. External imports require `JFLOW_GO_MODULE` or an explicitly configured bridge, `go.mod`, `go.sum`, and preloaded module cache. Before reusing a shim, the bridge verifies the module cache and checks package checksums offline. Builds disable workspace mode and downloads; `replace` directives and project-local source imports are unsupported. The shim cache is private (0700) and must be owned by the current user. Binaries are built in a scratch directory and moved into place atomically. Builds and calls are bounded by a timeout.
 
 ## Extension points
 
@@ -74,7 +74,7 @@ This deployment option is separate from the planned program-compilation backend.
 
 1. A JVM bytecode backend (ASM) producing runnable `.jar`s, cross-checked against the interpreter.
 2. Static types inferred from usage and contracts, plus richer verifier rules (contract consistency, unreachable code).
-3. Intent examples (`example factorial(5) is 120`) executed during `resolve` as acceptance tests for AI proposals.
+3. Expand intent examples and explicit acceptance workflows for AI proposals.
 4. Modules (`use jflow "lib/x.jflow"`), records/classes, and a package manager.
 5. A Language Server (diagnostics, hover showing the locked code of an intent, "resolve intent" code action).
 6. More bridges, such as Python and Kotlin.

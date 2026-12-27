@@ -143,6 +143,131 @@ class MainTest {
         assertEquals(1, jflow("run", source.toString()));
         assertTrue(err.toString(StandardCharsets.UTF_8).contains("V008"));
         assertEquals(0, jflow("run", source.toString(), "--allow-host-interop"));
-        assertEquals("3\n", out.toString(StandardCharsets.UTF_8));
+        assertEquals("3\n", out.toString(StandardCharsets.UTF_8).replace("\r\n", "\n"));
+    }
+
+    @Test
+    void behaviorExamplesReportPassFailureAndRuntimeDiagnostics(@TempDir Path dir) throws Exception {
+        Path source = dir.resolve("examples.jflow");
+        String program = """
+                let counter be 0
+                say "initialization output"
+                intent next with n: "add one to n"
+                  require n is at least 0
+                  increase counter by 1
+                  return n plus counter
+                end
+                example next(1) expect 2
+                example next(2) expect 3
+                example next(3) expect 99
+                example next(-1) expect 0
+                """;
+        Files.writeString(source, program);
+        assertEquals(1, jflow("test-examples", source.toString(), "--json"));
+        Map<?, ?> report = jsonOutput();
+        assertEquals(false, report.get("ok"));
+        List<?> examples = (List<?>) report.get("examples");
+        assertEquals(4, examples.size());
+        assertEquals(true, ((Map<?, ?>) examples.get(0)).get("passed"));
+        assertEquals(true, ((Map<?, ?>) examples.get(1)).get("passed"));
+        Map<?, ?> mismatch = (Map<?, ?>) examples.get(2);
+        assertEquals(false, mismatch.get("passed"));
+        assertEquals("99", mismatch.get("expected"));
+        assertEquals("4", mismatch.get("actual"));
+        Map<?, ?> failure = (Map<?, ?>) examples.get(3);
+        assertEquals("R001", firstObject(failure, "diagnostics").get("code"));
+        assertEquals(program, Files.readString(source));
+        assertFalse(Files.exists(dir.resolve("examples.jflow.lock")));
+    }
+
+    @Test
+    void examplesOnlyRunWhenExplicitlyRequested(@TempDir Path dir) throws Exception {
+        Path source = dir.resolve("examples.jflow");
+        String program = """
+                intent twice with n: "double"
+                  return n times 2
+                end
+                example twice(5) expect 10
+                example twice(0) expect 0
+                say "normal run"
+                """;
+        Files.writeString(source, program);
+        assertEquals(0, jflow("test-examples", source.toString(), "--json"));
+        Map<?, ?> report = jsonOutput();
+        assertEquals(true, report.get("ok"));
+        assertEquals(2, ((List<?>) report.get("examples")).size());
+        assertEquals(0, jflow("run", source.toString()));
+        assertEquals("normal run\n", out.toString(StandardCharsets.UTF_8).replace("\r\n", "\n"));
+        assertEquals(0, jflowWithInput("fail \"must not run\"\n", "check-candidate",
+                source.toString(), "twice", "-", "--json"));
+        assertEquals(true, jsonOutput().get("ok"));
+        assertEquals(1, jflowWithInput("if true\nexample twice(5) expect 10\nend\nreturn n\n",
+                "check-candidate", source.toString(), "twice", "-", "--json"));
+        assertEquals("I002", firstObject(jsonOutput(), "diagnostics").get("code"));
+    }
+
+    @Test
+    void examplesRequireNamedIntentsAndAtLeastOneExample(@TempDir Path dir) throws Exception {
+        Path source = dir.resolve("examples.jflow");
+        Files.writeString(source, "define twice with n\n return n times 2\nend\nexample twice(2) expect 4\n");
+        assertEquals(1, jflow("check", source.toString(), "--json"));
+        assertEquals("V010", firstObject(jsonOutput(), "diagnostics").get("code"));
+        Files.writeString(source, """
+                intent twice with n: "double"
+                  return n times 2
+                end
+                if true
+                  example twice(2) expect 4
+                end
+                """);
+        assertEquals(1, jflow("check", source.toString(), "--json"));
+        assertEquals("V010", firstObject(jsonOutput(), "diagnostics").get("code"));
+        Files.writeString(source, "say 1\n");
+        assertEquals(1, jflow("test-examples", source.toString(), "--json"));
+        assertEquals("E001", firstObject(jsonOutput(), "diagnostics").get("code"));
+    }
+
+    @Test
+    void examplesInDemoPass(@TempDir Path dir) throws Exception {
+        assertEquals(0, jflow("test-examples", "examples/intents.jflow", "--json"));
+        assertEquals(true, jsonOutput().get("ok"));
+    }
+
+    @Test
+    void candidateBehaviorCanBeTestedWithoutAcceptingIt(@TempDir Path dir) throws Exception {
+        Path source = dir.resolve("candidate.jflow");
+        String program = """
+                intent twice with n: "compute the double of n" end
+                example twice(5) expect 10
+                """;
+        Files.writeString(source, program);
+        assertEquals(0, jflow("resolve", source.toString()));
+        Path lock = dir.resolve("candidate.jflow.lock");
+        String pinned = Files.readString(lock);
+        assertEquals(1, jflowWithInput("return n\n", "test-candidate",
+                source.toString(), "twice", "-", "--json"));
+        assertEquals(false, firstObject(jsonOutput(), "examples").get("passed"));
+        assertEquals(0, jflowWithInput("return n plus n\n", "test-candidate",
+                source.toString(), "twice", "-", "--json"));
+        assertEquals(true, firstObject(jsonOutput(), "examples").get("passed"));
+        assertEquals(program, Files.readString(source));
+        assertEquals(pinned, Files.readString(lock));
+    }
+
+    @Test
+    void expectedListIsNotChangedByIntentMutation(@TempDir Path dir) throws Exception {
+        Path source = dir.resolve("mutation.jflow");
+        Files.writeString(source, """
+                let values be [1]
+                intent append with xs: "append an item"
+                  add 2 to xs
+                  return xs
+                end
+                example append(values) expect values
+                """);
+        assertEquals(1, jflow("test-examples", source.toString(), "--json"));
+        Map<?, ?> example = firstObject(jsonOutput(), "examples");
+        assertEquals("[1]", example.get("expected"));
+        assertEquals("[1, 2]", example.get("actual"));
     }
 }

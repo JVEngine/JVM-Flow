@@ -36,18 +36,34 @@ import java.util.regex.Pattern;
  * <p>For each {@code package.Member} the bridge generates a tiny Go program that
  * calls the member through {@code reflect}, builds it with the local Go
  * toolchain, and exchanges arguments and results as JSON over stdin/stdout.
- * Only standard-library packages are accepted, and builds run with module
- * downloads disabled. Set {@code JFLOW_GO} to point at a specific {@code go}
- * binary.
+ * External packages require a selected Go project with pinned go.mod/go.sum
+ * files and dependencies already present in the module cache. Builds never
+ * download modules. Set {@code JFLOW_GO} to choose the Go executable and
+ * {@code JFLOW_GO_MODULE} to select the project directory.
  */
 public final class GoBridge implements ForeignBridge {
 
     private static final Pattern PACKAGE_PATH = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._~/-]*");
     private static final Pattern EXPORTED = Pattern.compile("[A-Z][A-Za-z0-9_]*");
     private static final long TIMEOUT_SECONDS = 300;
-    private static final String SHIM_VERSION = "1";
+    private static final String SHIM_VERSION = "2";
 
     private final Map<String, Path> binaries = new ConcurrentHashMap<>();
+    private final Path moduleDirectory;
+
+    public GoBridge() {
+        this(moduleDirectoryFromEnvironment());
+    }
+
+    /** Enables external packages using the pinned dependencies of a Go project. */
+    public GoBridge(Path moduleDirectory) {
+        this.moduleDirectory = moduleDirectory;
+    }
+
+    private static Path moduleDirectoryFromEnvironment() {
+        String path = System.getenv("JFLOW_GO_MODULE");
+        return path == null || path.isBlank() ? null : Path.of(path);
+    }
 
     @Override
     public String language() {
@@ -76,9 +92,9 @@ public final class GoBridge implements ForeignBridge {
             throw new RuntimeError("'" + path + "' is not a valid Go package path");
         }
         String first = path.substring(0, path.indexOf('/') < 0 ? path.length() : path.indexOf('/'));
-        if (first.contains(".")) {
-            throw new RuntimeError("Go module dependencies are not pinned; only standard-library packages "
-                    + "are supported");
+        if (first.contains(".") && moduleDirectory == null) {
+            throw new RuntimeError("Go module dependencies are not pinned; set JFLOW_GO_MODULE "
+                    + "to a project with go.mod and go.sum");
         }
         return new PackageRef(path);
     }
@@ -183,17 +199,45 @@ public final class GoBridge implements ForeignBridge {
         try {
             Path root = cacheRoot();
             String goVersion = exec(root, goCommand(), "version").strip();
-            Path dir = root.resolve(hash(SHIM_VERSION + ":" + goVersion + ":" + pkg + "." + member));
+            String goEnvironment = exec(root, goCommand(), "env", "-json");
+            boolean external = pkg.substring(0, pkg.indexOf('/') < 0 ? pkg.length() : pkg.indexOf('/')).contains(".");
+            String moduleContent = "";
+            String sumContent = "";
+            if (external) {
+                try {
+                    moduleContent = Files.readString(moduleDirectory.resolve("go.mod"), StandardCharsets.UTF_8);
+                    sumContent = Files.readString(moduleDirectory.resolve("go.sum"), StandardCharsets.UTF_8);
+                } catch (IOException e) {
+                    throw new RuntimeError("Cannot read go.mod and go.sum from " + moduleDirectory + ": "
+                            + e.getMessage(), e);
+                }
+            }
+            Path dir = root.resolve(hash(SHIM_VERSION + ":" + goVersion + ":" + goEnvironment + ":" + pkg + "." + member
+                    + "\n" + moduleContent + "\n" + sumContent));
             Path binary = dir.resolve(isWindows() ? "call.exe" : "call");
-            if (Files.isExecutable(binary)) {
+            if (!external && Files.isExecutable(binary)) {
                 return binary;
             }
-            // Build in a private scratch directory, then move the finished binary into place atomically.
             tmp = Files.createTempDirectory(root, "build-");
-            Files.writeString(tmp.resolve("go.mod"), "module jflowcall\n\ngo 1.18\n");
+            Files.writeString(tmp.resolve("go.mod"), external ? moduleContent : "module jflowcall\n\ngo 1.18\n");
+            if (external) {
+                Files.writeString(tmp.resolve("go.sum"), sumContent);
+                Object metadata = Json.parse(exec(tmp, goCommand(), "mod", "edit", "-json"));
+                if (!(metadata instanceof Map<?, ?> mod)) {
+                    throw new RuntimeError("Could not inspect the selected Go module");
+                }
+                if (mod.get("Replace") instanceof List<?> replacements && !replacements.isEmpty()) {
+                    throw new RuntimeError("Go module replace directives are not supported; use pinned dependencies");
+                }
+                exec(tmp, goCommand(), "mod", "verify");
+                exec(tmp, goCommand(), "list", "-mod=readonly", "-deps", pkg);
+                if (Files.isExecutable(binary)) {
+                    return binary;
+                }
+            }
             Files.writeString(tmp.resolve("main.go"), program(pkg, member));
             Path built = tmp.resolve(binary.getFileName());
-            exec(tmp, goCommand(), "build", "-o", built.toString(), ".");
+            exec(tmp, goCommand(), "build", "-mod=readonly", "-o", built.toString(), ".");
             Files.createDirectories(dir);
             try {
                 Files.move(built, binary, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
@@ -274,9 +318,14 @@ public final class GoBridge implements ForeignBridge {
     private static String exec(Path dir, String... cmd) throws IOException {
         ProcessBuilder builder = new ProcessBuilder(cmd).directory(dir.toFile()).redirectErrorStream(true);
         builder.environment().put("GOPROXY", "off");
+        builder.environment().put("GONOPROXY", "none");
+        builder.environment().put("GOPRIVATE", "");
         builder.environment().put("GOSUMDB", "off");
+        builder.environment().put("GOVCS", "*:off");
         builder.environment().put("GOTOOLCHAIN", "local");
         builder.environment().put("GOWORK", "off");
+        builder.environment().put("GOFLAGS", "");
+        builder.environment().put("GOENV", "off");
         Process p = builder.start();
         p.getOutputStream().close();
         String out = await(p, drain(p), "'" + String.join(" ", cmd) + "'");

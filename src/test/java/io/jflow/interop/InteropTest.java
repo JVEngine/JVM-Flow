@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 class InteropTest {
 
     private static String run(String src) {
-        return JFlow.offline(true).runToString(src, "");
+        return JFlow.offline(true).runToString(src, "").replace("\r\n", "\n");
     }
 
     @Test
@@ -37,7 +37,7 @@ class InteropTest {
     @Test
     void goBridgeRejectsUnpinnedExternalModules() {
         RuntimeException failure = assertThrows(RuntimeException.class,
-                () -> new GoBridge().load("github.com/example/module"));
+                () -> new GoBridge(null).load("github.com/example/module"));
         assertTrue(failure.getMessage().contains("not pinned"));
     }
 

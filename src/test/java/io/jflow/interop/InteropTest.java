@@ -37,7 +37,7 @@ class InteropTest {
     @Test
     void goBridgeRejectsUnpinnedExternalModules() {
         RuntimeException failure = assertThrows(RuntimeException.class,
-                () -> new GoBridge().load("github.com/example/module"));
+                () -> new GoBridge(null).load("github.com/example/module"));
         assertTrue(failure.getMessage().contains("not pinned"));
     }
 

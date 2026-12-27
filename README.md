@@ -53,8 +53,8 @@ bin/jflow explain examples/intents.jflow
 | `jflow version` | print the version |
 
 Pass `--allow-host-interop` to a command only when running trusted source that
-uses Java, Go, or service-loaded bridges. The Go bridge currently accepts only
-standard-library packages and does not download modules.
+uses Java, Go, or service-loaded bridges. The Go bridge never downloads modules;
+external Go dependencies must be pinned and preloaded as described below.
 
 To enable AI for `resolve`, set the following variables (any OpenAI-compatible endpoint works, including local servers):
 
@@ -113,6 +113,32 @@ all examples run against the temporary replacement and source and lock remain
 unchanged. Use a body file (rather than `-`) when the candidate itself must
 be supplied independently of stdin.
 
+## External Go modules
+
+For trusted Go modules, use a Go project's `go.mod` and `go.sum`. Add the
+dependency with the normal Go tools, commit both files, and explicitly populate
+the module cache before running JFlow:
+
+```sh
+cd my-go-project
+go mod download all
+export JFLOW_GO_MODULE="$PWD"
+cd ..
+bin/jflow --allow-host-interop run program.jflow
+```
+
+In the program, use `use go "example.com/library"` and its exported members.
+Set `JFLOW_GO_MODULE` to the project directory (relative to the launching
+process's working directory, or absolute). An embedding application can
+register `new GoBridge(projectDirectory)` explicitly. JFlow copies the two
+metadata files into a scratch directory, verifies the cached modules, and
+builds with downloads and Go workspace mode disabled. It fails if metadata,
+checksums, or cached dependencies are missing or inconsistent. `go mod download`
+is a separate, potentially networked operation, and imported code executes
+with host privileges. The selected project's own source and `replace`
+directives are not supported. Use the same `GOMODCACHE` for preparation and
+execution, and pin the Go toolchain for reproducible results.
+
 ## External JVM modules, JNI, and firmware
 
 The POSIX launcher accepts JVM startup options **before** the JFlow command.
@@ -146,7 +172,7 @@ java --class-path target\jflow.jar --module-path lib\modules --add-modules firmw
 Firmware such as a TinyGo application normally stays on the device. Import a
 Java serial/USB/network driver or a JNI wrapper, then call that driver's public
 API with `use java "your.driver.Class"`. This does not embed TinyGo firmware
-in the JVM or change the standard-library-only Go bridge.
+in the JVM or use the Go bridge to flash firmware.
 
 ## Optional GraalVM native executable
 

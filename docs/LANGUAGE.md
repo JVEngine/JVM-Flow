@@ -216,7 +216,7 @@ Firmware integrations can import a Java driver or JNI wrapper using the same
 optional GraalVM native build, whose dependencies must be included at build time.
 
 * **Java**: you can use static fields and methods, constructors (`new T(…)` or `new T with a and b`), instance methods, and properties (`obj.name` reads a public field, `name()`, `getName()` or `isName()`). Numbers convert to the closest parameter type. Overload choice is deterministic: the lowest conversion cost wins, and ties are broken alphabetically by signature. Java exceptions become JFlow failures that `attempt` can catch.
-* **Go**: you can call exported functions and read exported variables/constants. Values travel as JSON (numbers, text, booleans, lists, maps). A function that returns `(value, error)` gives back `value` or fails with the error. Only standard-library packages are accepted; module downloads are disabled. Set `JFLOW_GO` to choose the `go` binary.
+* **Go**: you can call exported functions and read exported variables/constants. Values travel as JSON (numbers, text, booleans, lists, maps). A function that returns `(value, error)` gives back `value` or fails with the error. Set `JFLOW_GO` to choose the `go` binary. External dependencies require `JFLOW_GO_MODULE` pointing to a Go project with pinned `go.mod` and `go.sum`; preload its dependencies with `go mod download all` separately. JFlow verifies and builds only from the local cache, never downloading modules. Replace directives and imports from the selected project's own source are unsupported. See the README for setup.
 
 ## Builtins
 

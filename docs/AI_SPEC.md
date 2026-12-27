@@ -137,7 +137,8 @@ Use this to convert any request. Fill in the steps in order.
    on POSIX, place `--class-path`, `--module-path`, `--add-modules`, or
    `--native-library-path` before the CLI command; JNI wrappers may also need
    `--enable-native-access` with their module name or `ALL-UNNAMED` on supported
-   JDKs. Go imports currently accept only standard-library packages. GraalVM
+   JDKs. External Go imports require a selected Go project with pinned go.mod
+   and go.sum and a preloaded module cache; JFlow does not download modules. GraalVM
    native executables require external Java dependencies and reflection/JNI
    metadata at image build time.
 7. **Reusable goals:** an `intent` with inputs, appropriate `require`/`ensure` contracts, and explicit steps when possible.

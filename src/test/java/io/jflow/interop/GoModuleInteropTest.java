@@ -115,6 +115,7 @@ class GoModuleInteropTest {
         Files.writeString(goSum, original);
         Path cachedSource = modCache.resolve("example.com/greeting@v1.0.0/greeting.go");
         String cachedContent = Files.readString(cachedSource);
+        assertTrue(cachedSource.toFile().setWritable(true), "Could not make cached test fixture writable");
         try {
             Files.writeString(cachedSource, "package greeting\nfunc Hello() string { return \"tampered\" }\n");
             Result tampered = jflow(dir, project, jflowCache, modCache, source);

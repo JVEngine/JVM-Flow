@@ -34,12 +34,11 @@ import java.util.regex.Pattern;
  * Imports a Go package: {@code use go "strings"} then {@code strings.ToUpper("hi")}.
  *
  * <p>For each {@code package.Member} the bridge generates a tiny Go program that
- * calls the member through {@code reflect}, builds it once with the local Go
- * toolchain (cached under {@code $TMPDIR/jflow-go}), and exchanges arguments and
- * results as JSON over stdin/stdout. Calls are therefore deterministic and
- * fully typed by Go itself. Packages outside the standard library are fetched
- * with {@code go mod tidy}. Set {@code JFLOW_GO} to point at a specific
- * {@code go} binary.
+ * calls the member through {@code reflect}, builds it with the local Go
+ * toolchain, and exchanges arguments and results as JSON over stdin/stdout.
+ * Only standard-library packages are accepted, and builds run with module
+ * downloads disabled. Set {@code JFLOW_GO} to point at a specific {@code go}
+ * binary.
  */
 public final class GoBridge implements ForeignBridge {
 
@@ -75,6 +74,11 @@ public final class GoBridge implements ForeignBridge {
     public ForeignRef load(String path) {
         if (!PACKAGE_PATH.matcher(path).matches() || path.contains("..")) {
             throw new RuntimeError("'" + path + "' is not a valid Go package path");
+        }
+        String first = path.substring(0, path.indexOf('/') < 0 ? path.length() : path.indexOf('/'));
+        if (first.contains(".")) {
+            throw new RuntimeError("Go module dependencies are not pinned; only standard-library packages "
+                    + "are supported");
         }
         return new PackageRef(path);
     }
@@ -178,7 +182,8 @@ public final class GoBridge implements ForeignBridge {
         Path tmp = null;
         try {
             Path root = cacheRoot();
-            Path dir = root.resolve(hash(SHIM_VERSION + ":" + pkg + "." + member));
+            String goVersion = exec(root, goCommand(), "version").strip();
+            Path dir = root.resolve(hash(SHIM_VERSION + ":" + goVersion + ":" + pkg + "." + member));
             Path binary = dir.resolve(isWindows() ? "call.exe" : "call");
             if (Files.isExecutable(binary)) {
                 return binary;
@@ -187,10 +192,6 @@ public final class GoBridge implements ForeignBridge {
             tmp = Files.createTempDirectory(root, "build-");
             Files.writeString(tmp.resolve("go.mod"), "module jflowcall\n\ngo 1.18\n");
             Files.writeString(tmp.resolve("main.go"), program(pkg, member));
-            String first = pkg.contains("/") ? pkg.substring(0, pkg.indexOf('/')) : pkg;
-            if (first.contains(".")) {
-                exec(tmp, goCommand(), "mod", "tidy");
-            }
             Path built = tmp.resolve(binary.getFileName());
             exec(tmp, goCommand(), "build", "-o", built.toString(), ".");
             Files.createDirectories(dir);
@@ -270,13 +271,19 @@ public final class GoBridge implements ForeignBridge {
         }
     }
 
-    private static void exec(Path dir, String... cmd) throws IOException {
-        Process p = new ProcessBuilder(cmd).directory(dir.toFile()).redirectErrorStream(true).start();
+    private static String exec(Path dir, String... cmd) throws IOException {
+        ProcessBuilder builder = new ProcessBuilder(cmd).directory(dir.toFile()).redirectErrorStream(true);
+        builder.environment().put("GOPROXY", "off");
+        builder.environment().put("GOSUMDB", "off");
+        builder.environment().put("GOTOOLCHAIN", "local");
+        builder.environment().put("GOWORK", "off");
+        Process p = builder.start();
         p.getOutputStream().close();
         String out = await(p, drain(p), "'" + String.join(" ", cmd) + "'");
         if (p.exitValue() != 0) {
             throw new RuntimeError("Could not compile the Go bridge (" + String.join(" ", cmd) + "):\n" + out.strip());
         }
+        return out;
     }
 
     private static boolean isWindows() {

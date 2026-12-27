@@ -1,9 +1,75 @@
 #!/usr/bin/env sh
-# JFlow launcher: builds the compiler on first use, then runs it.
+# JVM startup options precede the JFlow command.
 set -e
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 JAR="$HERE/target/jflow.jar"
+CP="$JAR"
+MODULE_PATH=""
+MODULES=""
+LIBRARY_PATH=""
+NATIVE_ACCESS=""
+ALLOW_HOST=""
+NATIVE=""
+EXTERNAL=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --class-path|--module-path|--add-modules|--native-library-path|--enable-native-access)
+      OPTION="$1"
+      if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+        echo "jflow: $OPTION requires a value" >&2
+        exit 2
+      fi
+      case "$OPTION" in
+        --class-path) CP="$CP:$2" ;;
+        --module-path) MODULE_PATH="$2" ;;
+        --add-modules) MODULES="$2" ;;
+        --native-library-path) LIBRARY_PATH="$2" ;;
+        --enable-native-access) NATIVE_ACCESS="$2" ;;
+      esac
+      EXTERNAL=1
+      shift 2
+      ;;
+    --allow-host-interop) ALLOW_HOST=1; shift ;;
+    --native) NATIVE=1; shift ;;
+    *) break ;;
+  esac
+done
+if [ -n "$EXTERNAL" ] && [ -z "$ALLOW_HOST" ]; then
+  echo "jflow: external JVM code requires --allow-host-interop before the command" >&2
+  exit 2
+fi
+if [ -n "$NATIVE" ]; then
+  if [ -n "$EXTERNAL" ]; then
+    echo "jflow: native executables cannot load JVM paths at runtime; include dependencies at image build time" >&2
+    exit 2
+  fi
+  if [ ! -x "$HERE/target/jflow-native" ]; then
+    echo "jflow: native executable not found; run bin/jflow-native-build first" >&2
+    exit 2
+  fi
+  if [ -n "$ALLOW_HOST" ]; then
+    set -- "$@" --allow-host-interop
+  fi
+  exec "$HERE/target/jflow-native" "$@"
+fi
 if [ ! -f "$JAR" ]; then
   (cd "$HERE" && mvn -q -DskipTests package) >&2
 fi
-exec java -jar "$JAR" "$@"
+if [ -n "$ALLOW_HOST" ]; then
+  set -- "$@" --allow-host-interop
+fi
+set -- io.jflow.cli.Main "$@"
+if [ -n "$NATIVE_ACCESS" ]; then
+  set -- "--enable-native-access=$NATIVE_ACCESS" "$@"
+fi
+if [ -n "$LIBRARY_PATH" ]; then
+  set -- "-Djava.library.path=$LIBRARY_PATH" "$@"
+fi
+if [ -n "$MODULE_PATH" ]; then
+  set -- --module-path "$MODULE_PATH" "$@"
+  MODULES="${MODULES:-ALL-MODULE-PATH}"
+fi
+if [ -n "$MODULES" ]; then
+  set -- --add-modules "$MODULES" "$@"
+fi
+exec "${JFLOW_JAVA:-java}" --class-path "$CP" "$@"

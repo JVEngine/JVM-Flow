@@ -16,13 +16,18 @@ say "5! is", factorial(5)
 say "Today is", LocalDate.now()
 ```
 
+Host interop is disabled by default because it can execute code with the
+process's privileges. Run only trusted programs with
+`bin/jflow run examples/java_interop.jflow --allow-host-interop` to enable
+Java, Go, and service-loaded foreign bridges.
+
 ## Key ideas
 
 * **Intents come first.** Declare a goal, its inputs, and optional `require`/`ensure` contracts with `intent ... end`. Plain-English statements such as `let`, `if`, and `for each` describe the implementation; they are also available at the top level.
 * **The AI proposes; the compiler decides.** JFlow uses hand-written bodies first, then the **lock file**, then built-in **deterministic rules**, and finally **AI** when enabled for `jflow resolve`. Every proposal is parsed and verified with the same rules as hand-written code. A resolver can receive diagnostics and retry, with up to three attempts. `resolve` records accepted proposals in `<file>.jflow.lock`.
 * **Users can adapt what AI produces.** Use `jflow explain` to inspect an intent's implementation. To customize it, copy the steps into the intent body, edit them, and run `jflow check`. Your written body takes precedence over the lock file; you don't need to call a model or change the compiler.
 * **Local execution without a model.** `jflow run` interprets the verified program on the device's JVM. With the same JFlow version, source, and lock file, intent resolution does not depend on an AI service. Libraries called by the program have their own runtime requirements.
-* **Extend through the JVM.** Call public Java APIs available on the classpath with `use java`, such as `use java "java.util.ArrayList"`. Java overloads are chosen deterministically. `use go "strings"` is also available through a generated Go shim that is built and cached.
+* **Extend through the JVM.** Trusted programs can call public Java APIs available on the classpath with `use java`, such as `use java "java.util.ArrayList"`. Java overloads are chosen deterministically. `use go "strings"` is also available through a generated Go shim that is built and cached. Host interop must be explicitly enabled.
 * **Extensible.** You can plug in new resolvers (`IntentResolver`), new language bridges (`ForeignBridge`, discovered via `ServiceLoader`), new intent rules (`RuleBasedResolver.add`) and new builtins. Bytecode or native backends can be added later behind the same verified IR.
 
 ## Getting started
@@ -38,12 +43,16 @@ bin/jflow explain examples/intents.jflow
 
 | Command | What it does |
 |---|---|
-| `jflow run file.jflow` | compile and run (lock file + deterministic rules only) |
-| `jflow check file.jflow [--json]` | parse, complete intents and verify without running |
-| `jflow check-candidate file.jflow name body.jflow [--json]` | verify a proposed replacement for a named intent without running it or writing files; use `-` for stdin |
-| `jflow resolve file.jflow [--refresh]` | complete intents with rules, then AI; verify; write `file.jflow.lock` |
-| `jflow explain file.jflow [--json]` | show each intent and where its implementation came from |
+| `jflow run file.jflow [--allow-host-interop]` | compile and run (lock file + deterministic rules only) |
+| `jflow check file.jflow [--json] [--allow-host-interop]` | parse, complete intents and verify without running |
+| `jflow check-candidate file.jflow name body.jflow [--json] [--allow-host-interop]` | verify a proposed replacement for a named intent without running it or writing files; use `-` for stdin |
+| `jflow resolve file.jflow [--refresh] [--allow-host-interop]` | complete intents with rules, then AI; verify; write `file.jflow.lock` |
+| `jflow explain file.jflow [--json] [--allow-host-interop]` | show each intent and where its implementation came from |
 | `jflow version` | print the version |
+
+Pass `--allow-host-interop` to a command only when running trusted source that
+uses Java, Go, or service-loaded bridges. The Go bridge currently accepts only
+standard-library packages and does not download modules.
 
 To enable AI for `resolve`, set the following variables (any OpenAI-compatible endpoint works, including local servers):
 
@@ -70,11 +79,73 @@ On Windows, use `java -cp "target\kotlin-demo.jar;target\jflow.jar" MainKt`. The
 Any console or AI assistant that can run a command can use the same workflow:
 
 ```sh
-java -jar target/jflow.jar explain examples/kotlin/mask.jflow --json
-java -jar target/jflow.jar check-candidate examples/kotlin/mask.jflow mask_digits candidate.jflow --json
+java -jar target/jflow.jar explain examples/kotlin/mask.jflow --json --allow-host-interop
+java -jar target/jflow.jar check-candidate examples/kotlin/mask.jflow mask_digits candidate.jflow --json --allow-host-interop
 ```
 
 Save only the proposed statements to `candidate.jflow`, or use `-` and pipe UTF-8 into the second command. Inspect the JSON diagnostics, revise the candidate, and run the check again. When satisfied, copy the body into the intent in `mask.jflow` and rerun the Kotlin app to check its behavior. No model account, editor plugin, or tool-specific SDK is required. See the [AI spec](docs/AI_SPEC.md#9-validation-loop) for the JSON fields and exit codes.
+
+## External JVM modules, JNI, and firmware
+
+The POSIX launcher accepts JVM startup options **before** the JFlow command.
+Paths use the platform's Java path separator (`:` on POSIX); quote paths with
+spaces. External paths require `--allow-host-interop` before the command.
+
+```sh
+bin/jflow --allow-host-interop --class-path "lib/driver.jar:lib/dependency.jar" run device.jflow
+bin/jflow --allow-host-interop --module-path lib/modules --add-modules firmware.driver run device.jflow
+bin/jflow --allow-host-interop --class-path lib/driver.jar --native-library-path lib/native --enable-native-access ALL-UNNAMED run device.jflow
+```
+
+`--class-path` is repeatable and adds JARs or class directories alongside JFlow.
+`--module-path` uses normal JPMS resolution; without `--add-modules`, all modules
+on that path are roots. Modules must export the public packages JFlow calls.
+`--native-library-path` sets `java.library.path` at JVM startup, so a Java wrapper
+can use `System.loadLibrary` and JNI. Native libraries must match the host OS,
+architecture, and JNI ABI. `--enable-native-access` forwards the JVM's native
+permission setting: use `ALL-UNNAMED` for classpath wrappers or the wrapper's
+module name for JPMS. This avoids restricted-native-access warnings or errors
+on newer JDKs; omit this option on JDKs that do not support it. These options do not download dependencies.
+Set `JFLOW_JAVA` to select a Java executable, including a GraalVM JVM.
+
+For Windows or direct JVM invocation, use the standard Java options instead:
+
+```powershell
+java --class-path "target\jflow.jar;lib\driver.jar" "-Djava.library.path=lib\native" --enable-native-access=ALL-UNNAMED io.jflow.cli.Main run device.jflow --allow-host-interop
+java --class-path target\jflow.jar --module-path lib\modules --add-modules firmware.driver io.jflow.cli.Main run device.jflow --allow-host-interop
+```
+
+Firmware such as a TinyGo application normally stays on the device. Import a
+Java serial/USB/network driver or a JNI wrapper, then call that driver's public
+API with `use java "your.driver.Class"`. This does not embed TinyGo firmware
+in the JVM or change the standard-library-only Go bridge.
+
+## Optional GraalVM native executable
+
+With GraalVM Native Image and its platform C toolchain installed:
+
+```sh
+bin/jflow-native-build
+bin/jflow --native run examples/hello.jflow
+```
+
+The build script packages JFlow and invokes `native-image --no-fallback`.
+Set `JFLOW_NATIVE_IMAGE` to select the executable. Add trusted dependencies
+**at build time**, and pass additional Native Image options after `--`:
+
+```sh
+bin/jflow-native-build --class-path lib/driver.jar -- -H:ConfigurationFileDirectories=native-config
+bin/jflow --native --allow-host-interop run device.jflow
+```
+
+This builds the interpreter as a native executable, not individual JFlow
+programs. GraalVM's closed-world model does not allow adding arbitrary JVM JARs
+or modules to the executable at runtime; the launcher rejects runtime JVM path
+options in native mode. Java reflection, JNI, and service-provider use require
+appropriate GraalVM reachability metadata supplied by the application/library
+(for example, collected with the Native Image tracing agent). Arbitrary
+`use java` targets are not automatically made available. For general dynamic
+plugins or firmware drivers, use JVM mode, including a GraalVM JVM.
 
 ## Next steps
 

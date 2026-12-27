@@ -17,7 +17,36 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 class InteropTest {
 
     private static String run(String src) {
-        return JFlow.offline().runToString(src, "");
+        return JFlow.offline(true).runToString(src, "");
+    }
+
+    @Test
+    void hostInteropIsDisabledUnlessExplicitlyEnabled() {
+        JFlowException failure = assertThrows(JFlowException.class,
+                () -> JFlow.offline().runToString("""
+                        use java "java.lang.Math"
+                        say Math.abs(-1)
+                        """, ""));
+        assertEquals("V008", failure.diagnostics().get(0).code());
+        assertEquals("1\n", run("""
+                use java "java.lang.Math"
+                say Math.abs(-1)
+                """));
+    }
+
+    @Test
+    void goBridgeRejectsUnpinnedExternalModules() {
+        RuntimeException failure = assertThrows(RuntimeException.class,
+                () -> new GoBridge().load("github.com/example/module"));
+        assertTrue(failure.getMessage().contains("not pinned"));
+    }
+
+    @Test
+    void javaReflectionThroughLanguageValuesRequiresHostPermission() {
+        JFlowException failure = assertThrows(JFlowException.class,
+                () -> JFlow.offline().runToString("say \"text\".getClass()\n", ""));
+        assertTrue(failure.diagnostics().get(0).message().contains("host interop is disabled"));
+        assertEquals("TEXT\n", run("say \"text\".toUpperCase()\n"));
     }
 
     @Test
@@ -60,7 +89,7 @@ class InteropTest {
 
     @Test
     void jvmHostCallsNamedIntentWithContractsAndJavaInterop() {
-        JFlow jflow = JFlow.offline();
+        JFlow jflow = JFlow.offline(true);
         var program = jflow.compile("""
                 use java "java.lang.Math"
                 let floor be 5

@@ -56,6 +56,20 @@ The design follows the "AI-intent compiler" plan in [smaruf/python-ai-course `ai
 * **New builtins:** add them to `runtime/Builtins`.
 * **New backends:** a compiler to JVM bytecode (ASM, design doc 007) or to native code can consume the same verified `Program`. The interpreter serves as the test oracle.
 
+## Deployment modes
+
+`bin/jflow` forwards external classpath, JPMS module-path/root-module, and JNI
+library-path/native-access options to Java before starting `io.jflow.cli.Main`. External paths
+require explicit host-interop permission. Libraries use standard JVM class
+loading and module exports; no custom downloader or native ABI is introduced.
+Service-loaded bridges are discovered only with host interop enabled.
+
+`bin/jflow-native-build` optionally builds the interpreter using a locally
+installed GraalVM Native Image toolchain. Dependencies and reachability metadata
+must be supplied at image build time; `bin/jflow --native` rejects JVM path
+options because a native executable cannot dynamically add JVM modules.
+This deployment option is separate from the planned program-compilation backend.
+
 ## Roadmap
 
 1. A JVM bytecode backend (ASM) producing runnable `.jar`s, cross-checked against the interpreter.

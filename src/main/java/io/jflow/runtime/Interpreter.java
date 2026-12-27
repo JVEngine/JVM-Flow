@@ -577,7 +577,7 @@ public final class Interpreter {
         throw new RuntimeError("Cannot take an item of " + Values.typeName(target));
     }
 
-    private static Object member(Object target, String name) {
+    private Object member(Object target, String name) {
         if (target == null) {
             throw new RuntimeError("Cannot read '" + name + "' of nothing");
         }
@@ -590,6 +590,7 @@ public final class Interpreter {
             }
             return m.get(name);
         }
+        requireJavaInterop();
         return JavaBridge.getProperty(target, name);
     }
 
@@ -606,6 +607,7 @@ public final class Interpreter {
             if (target instanceof Map<?, ?> map && map.get(m.name()) instanceof JFlowCallable f) {
                 return callFunction(f, args);
             }
+            requireJavaInterop();
             return JavaBridge.invokeMethod(target.getClass(), target, m.name(), args);
         }
         Object callee = eval(c.callee(), env);
@@ -615,5 +617,11 @@ public final class Interpreter {
         }
         String what = c.callee() instanceof Expr.Variable v ? "'" + v.name() + "'" : "This value";
         throw new RuntimeError(what + " is " + Values.typeName(callee) + ", not something that can be called");
+    }
+
+    private void requireJavaInterop() {
+        if (bridges.get("java") == null) {
+            throw new RuntimeError("Java host interop is disabled; enable it only for trusted programs");
+        }
     }
 }

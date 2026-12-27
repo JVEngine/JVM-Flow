@@ -6,7 +6,10 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -49,11 +52,18 @@ public final class LockFile {
 
     public static LockFile load(Path path) {
         LockFile lock = new LockFile(path);
-        if (path == null || !Files.exists(path)) {
+        if (path == null || !Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
             return lock;
         }
+        if (Files.isSymbolicLink(path)) {
+            throw new IllegalArgumentException("Refusing to read symbolic-link lock file " + path);
+        }
         try {
-            Object root = Json.parse(Files.readString(path, StandardCharsets.UTF_8));
+            String contents;
+            try (var input = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)) {
+                contents = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+            }
+            Object root = Json.parse(contents);
             if (!(root instanceof Map<?, ?> m) || !(m.get("intents") instanceof List<?> list)) {
                 throw new IllegalArgumentException("not a JFlow lock file");
             }
@@ -114,10 +124,33 @@ public final class LockFile {
     }
 
     public void save() {
+        if (path == null) {
+            throw new IllegalStateException("Cannot save a lock file without a path");
+        }
+        if (Files.isSymbolicLink(path)) {
+            throw new IllegalArgumentException("Refusing to write symbolic-link lock file " + path);
+        }
+        Path parent = path.toAbsolutePath().getParent();
+        Path temp = null;
         try {
-            Files.writeString(path, toJson(), StandardCharsets.UTF_8);
+            temp = Files.createTempFile(parent, path.getFileName().toString(), ".tmp");
+            Files.writeString(temp, toJson(), StandardCharsets.UTF_8, StandardOpenOption.WRITE,
+                    LinkOption.NOFOLLOW_LINKS);
+            try {
+                Files.move(temp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                Files.move(temp, path, StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (IOException e) {
             throw new UncheckedIOException("Cannot write " + path, e);
+        } finally {
+            if (temp != null) {
+                try {
+                    Files.deleteIfExists(temp);
+                } catch (IOException ignored) {
+                    // Best effort cleanup after a failed write or move.
+                }
+            }
         }
     }
 }

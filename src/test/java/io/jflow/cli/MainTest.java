@@ -129,7 +129,20 @@ class MainTest {
     @Test
     void examplesRun() {
         for (String example : new String[] {"hello", "basics", "intents", "java_interop"}) {
-            assertEquals(0, jflow("run", "examples/" + example + ".jflow"), () -> err.toString(StandardCharsets.UTF_8));
+            int status = example.equals("java_interop")
+                    ? jflow("run", "examples/" + example + ".jflow", "--allow-host-interop")
+                    : jflow("run", "examples/" + example + ".jflow");
+            assertEquals(0, status, () -> err.toString(StandardCharsets.UTF_8));
         }
+    }
+
+    @Test
+    void hostInteropMustBeEnabledExplicitly(@TempDir Path dir) throws Exception {
+        Path source = dir.resolve("interop.jflow");
+        Files.writeString(source, "use java \"java.lang.Math\"\nsay Math.abs(-3)\n");
+        assertEquals(1, jflow("run", source.toString()));
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("V008"));
+        assertEquals(0, jflow("run", source.toString(), "--allow-host-interop"));
+        assertEquals("3\n", out.toString(StandardCharsets.UTF_8));
     }
 }

@@ -9,11 +9,22 @@ public final class Bridges {
 
     private final Map<String, ForeignBridge> bridges = new TreeMap<>();
 
+    /** Creates a registry without host interop. */
     public Bridges() {
-        register(new JavaBridge());
-        register(new GoBridge());
-        for (ForeignBridge b : ServiceLoader.load(ForeignBridge.class)) {
-            register(b);
+        this(false);
+    }
+
+    /**
+     * Creates a registry, optionally enabling bridges that can execute host code.
+     * Only enable host interop for programs that are trusted.
+     */
+    public Bridges(boolean allowHostInterop) {
+        if (allowHostInterop) {
+            register(new JavaBridge());
+            register(new GoBridge());
+            for (ForeignBridge b : ServiceLoader.load(ForeignBridge.class)) {
+                register(b);
+            }
         }
     }
 
